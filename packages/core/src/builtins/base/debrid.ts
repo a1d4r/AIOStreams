@@ -60,6 +60,7 @@ import { NzbDavConfig, NzbDAVService } from '../../debrid/nzbdav.js';
 import { AltmountConfig, AltmountService } from '../../debrid/altmount.js';
 import { formatHours } from '../../formatters/utils.js';
 import { firstReleaseDate } from '../../debrid/namesake.js';
+import { failoverNotice } from '../../debrid/stremthru-instances.js';
 
 export interface SearchMetadata extends TitleMetadata {
   primaryTitle?: string;
@@ -507,6 +508,17 @@ export abstract class BaseDebridAddon<T extends BaseDebridConfig> {
         })
       );
     });
+
+    // A spare StremThru is in use: the results are fine, but say so.
+    const notice =
+      !p2p && torrentServices.length > 0
+        ? failoverNotice('store', appConfig.builtins.stremthru.url)
+        : undefined;
+    if (notice) {
+      errorStreams.push(
+        this._createErrorStream({ title: this.name, description: notice })
+      );
+    }
 
     return [...resultStreams, ...errorStreams];
   }

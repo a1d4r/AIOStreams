@@ -9,6 +9,7 @@ import {
 import { baseOptions, Preset } from './preset.js';
 import { constants, ServiceId } from '../utils/index.js';
 import { config as appConfig } from '../config/index.js';
+import { failoverNotice, pickInstance } from '../debrid/stremthru-instances.js';
 import { StreamParser, getRegexForTextAfterEmojis } from '../parser/index.js';
 import { StremThruPreset, StremThruStreamParser } from './stremthru.js';
 
@@ -142,14 +143,26 @@ export class StremthruTorzPreset extends StremThruPreset {
     };
   }
 
+  static override getNotice(options: Record<string, any>): string | undefined {
+    return options.url ? undefined : failoverNotice('torz', this.METADATA.URL);
+  }
+
   static async generateAddons(
     userData: UserData,
     options: Record<string, any>
   ): Promise<Addon[]> {
     // Handle custom manifest URL
     if (options?.url?.endsWith('/manifest.json')) {
-      return [this.generateAddon(userData, options, [])];
+      return [this.generateAddon(userData, options, options.url, [])];
     }
+    // No URL of the user's own: the first configured instance that answers.
+    const baseUrl: string =
+      options.url ||
+      (await pickInstance(
+        'torz',
+        this.METADATA.URL,
+        (url) => `${this.torzUrl(url)}/manifest.json`
+      ));
 
     const usableServices = this.getUsableServices(
       userData,
@@ -161,7 +174,7 @@ export class StremthruTorzPreset extends StremThruPreset {
 
     // If no services available, return single P2P addon
     if (serviceIds.length === 0) {
-      return [this.generateAddon(userData, options, ['p2p'])];
+      return [this.generateAddon(userData, options, baseUrl, ['p2p'])];
     }
 
     // Add P2P if requested
@@ -175,19 +188,21 @@ export class StremthruTorzPreset extends StremThruPreset {
       // Generate separate addon for each service (including P2P if present)
       addons.push(
         ...serviceIds.map((serviceId) =>
-          this.generateAddon(userData, options, [serviceId])
+          this.generateAddon(userData, options, baseUrl, [serviceId])
         )
       );
     } else {
       // P2P always gets its own addon
       if (serviceIds.includes('p2p')) {
-        addons.push(this.generateAddon(userData, options, ['p2p']));
+        addons.push(this.generateAddon(userData, options, baseUrl, ['p2p']));
       }
 
       // Generate combined addon with all non-P2P services
       const nonP2PServices = serviceIds.filter((id) => id !== 'p2p');
       if (nonP2PServices.length > 0) {
-        addons.push(this.generateAddon(userData, options, nonP2PServices));
+        addons.push(
+          this.generateAddon(userData, options, baseUrl, nonP2PServices)
+        );
       }
     }
 
@@ -196,6 +211,7 @@ export class StremthruTorzPreset extends StremThruPreset {
   private static generateAddon(
     userData: UserData,
     options: Record<string, any>,
+    baseUrl: string,
     serviceIds: (ServiceId | 'p2p')[]
   ): Addon {
     return {
@@ -211,7 +227,7 @@ export class StremthruTorzPreset extends StremThruPreset {
               ? 'multi'
               : this.getServiceDetails(serviceIds[0]).code
           : undefined,
-      manifestUrl: this.generateManifestUrl(userData, options, serviceIds),
+      manifestUrl: this.generateManifestUrl(userData, baseUrl, serviceIds),
       enabled: true,
       mediaTypes: options.mediaTypes || [],
       resources: options.resources || this.METADATA.SUPPORTED_RESOURCES,
@@ -227,26 +243,28 @@ export class StremthruTorzPreset extends StremThruPreset {
     };
   }
 
+  /** The URL of the Torz addon of an instance, no trailing slash. */
+  private static torzUrl(baseUrl: string): string {
+    baseUrl = baseUrl.replace(/\/$/, '');
+    return baseUrl.endsWith('/stremio/torz')
+      ? baseUrl
+      : `${baseUrl}/stremio/torz`;
+  }
+
   private static generateManifestUrl(
     userData: UserData,
-    options: Record<string, any>,
+    baseUrl: string,
     serviceIds: (ServiceId | 'p2p')[]
   ): string {
     // If URL already points to manifest.json, return as-is
-    let baseUrl = options.url || this.DEFAULT_URL;
     if (baseUrl.endsWith('/manifest.json')) {
       return baseUrl;
     }
 
-    // Normalize URL by removing trailing slash
-    baseUrl = baseUrl.replace(/\/$/, '');
-
     // Generate configuration string
     const configString = this.generateConfigString(serviceIds, userData);
 
-    if (!baseUrl.endsWith('/stremio/torz')) {
-      baseUrl += '/stremio/torz';
-    }
+    baseUrl = this.torzUrl(baseUrl);
 
     // Build final manifest URL
     return `${baseUrl}${configString ? '/' + configString : ''}/manifest.json`;

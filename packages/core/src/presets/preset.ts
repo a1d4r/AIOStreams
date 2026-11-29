@@ -118,6 +118,14 @@ export abstract class Preset {
     return this.METADATA.URL[0] ?? '';
   }
 
+  /**
+   * Something the user should see next to this preset's results, shown as an
+   * addon error (a spare instance in use, say). Read after generateAddons.
+   */
+  static getNotice(options: Record<string, any>): string | undefined {
+    return undefined;
+  }
+
   static getParser(): typeof StreamParser {
     return StreamParser;
   }

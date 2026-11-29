@@ -7,6 +7,7 @@ import {
   positiveInt,
   seconds,
   serviceTimeMap,
+  urlOrUrlList,
   urlString,
 } from './helpers.js';
 import type { RuntimeConfigSection } from '../types.js';
@@ -113,14 +114,15 @@ const GB = 1000 * MB;
 export const builtinsSchema = {
   stremthru: {
     url: {
-      schema: urlString,
-      default: 'https://stremthru.13377001.xyz',
-      label: 'StremThru URL',
+      schema: urlOrUrlList.pipe(z.array(z.string()).min(1)),
+      default: ['https://stremthru.13377001.xyz'],
+      label: 'StremThru URL(s)',
       description:
-        'Base URL of the StremThru instance used by the built-in addons.',
+        'Base URL of the StremThru instance used by the built-in addons. With several (env: a JSON array), the first is the primary and the next one is used while it is down.',
       env: 'BUILTIN_STREMTHRU_URL',
       requiresRestart: false,
       secret: false,
+      ui: { kind: 'list' },
     },
     torboxUsenetViaStremthru: {
       schema: z.boolean(),

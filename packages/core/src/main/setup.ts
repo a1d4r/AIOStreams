@@ -82,6 +82,14 @@ export async function applyPresets(ctx: AIOStreamsContext): Promise<void> {
         : preset.options;
 
       const addons = await Preset.generateAddons(normalUserData, options);
+      const notice = Preset.getNotice(options);
+      if (notice) {
+        // Titled by the preset's name: getAddonName() prints a preset's `type`.
+        ctx.addonInitialisationErrors.push({
+          addon: { ...preset, type: preset.options.name || Preset.METADATA.NAME },
+          error: notice,
+        });
+      }
 
       // When service wrapping, don't add addons that fell into P2P mode
       // due to having no usable services — those would be unmarked duplicates

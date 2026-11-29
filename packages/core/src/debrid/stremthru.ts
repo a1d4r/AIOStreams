@@ -33,6 +33,11 @@ import {
 } from './base.js';
 import assert from 'assert';
 import { queueStremThruMediaInfo } from '../media-info/sources/stremthru.js';
+import {
+  pickInstance,
+  storeProbeUrl,
+  suspectInstance,
+} from './stremthru-instances.js';
 
 const logger = createLogger('debrid:stremthru');
 
@@ -53,7 +58,8 @@ export interface StremThruServiceConfig {
   serviceName: ServiceId;
   clientIp?: string;
   stremthru: {
-    baseUrl: string;
+    /** Several URLs: the first is the primary, the rest are spares (stremthru-instances.ts). */
+    baseUrl: string | string[];
     store: string;
     token: string;
   };
@@ -78,7 +84,7 @@ export interface StremThruServiceConfig {
 export class StremThruService
   implements TorrentDebridService, UsenetDebridService
 {
-  private readonly stremthru: StremThru;
+  private readonly clients = new Map<string, StremThru>();
   readonly serviceName: ServiceId;
 
   readonly capabilities: { torrents: boolean; usenet: boolean };
@@ -122,20 +128,49 @@ export class StremThruService
       add: 30000,
       global: 10000,
     };
-    this.stremthru = new StremThru({
-      baseUrl: config.stremthru.baseUrl,
-      userAgent: appConfig.http.defaultUserAgent,
-      auth: {
-        store: config.stremthru.store,
-        token: config.stremthru.token,
-      },
-      clientIp: config.clientIp,
-      timeout: {
-        global: timeouts.global,
-        addMagnet: timeouts.add,
-        addNewz: timeouts.add,
-      },
-    });
+    for (const baseUrl of [config.stremthru.baseUrl].flat()) {
+      this.clients.set(
+        baseUrl,
+        new StremThru({
+          baseUrl,
+          userAgent: appConfig.http.defaultUserAgent,
+          auth: {
+            store: config.stremthru.store,
+            token: config.stremthru.token,
+          },
+          clientIp: config.clientIp,
+          timeout: {
+            global: timeouts.global,
+            addMagnet: timeouts.add,
+            addNewz: timeouts.add,
+          },
+        })
+      );
+    }
+  }
+
+  /**
+   * Call the store API of the instance in use: the primary, or a spare while
+   * the primary is down. A call is never repeated on another instance (it may
+   * have reached the store), and ids and file links are the store's own, so one
+   * operation may pass through different instances.
+   */
+  private async store<T>(
+    call: (store: StremThru['store']) => Promise<T>
+  ): Promise<T> {
+    const url = await pickInstance(
+      'store',
+      [...this.clients.keys()],
+      storeProbeUrl
+    );
+    try {
+      return await call(this.clients.get(url)!.store);
+    } catch (error) {
+      // Not an error StremThru answered: have the instance probed again.
+      const body = error instanceof StremThruError ? error.body : undefined;
+      if (typeof body !== 'object') suspectInstance(storeProbeUrl(url));
+      throw error;
+    }
   }
 
   //  Shared check cache helpers
@@ -248,7 +283,7 @@ export class StremThruService
 
   public async getMagnet(magnetId: string): Promise<DebridDownload> {
     try {
-      const result = await this.stremthru.store.getMagnet(magnetId);
+      const result = await this.store((store) => store.getMagnet(magnetId));
       assert.ok(
         result?.data,
         `Missing data from StremThru getMagnet: ${JSON.stringify(result)}`
@@ -283,7 +318,7 @@ export class StremThruService
 
   public async removeMagnet(magnetId: string): Promise<void> {
     try {
-      await this.stremthru.store.removeMagnet(magnetId);
+      await this.store((store) => store.removeMagnet(magnetId));
       logger.debug(`Removed magnet ${magnetId} from ${this.serviceName}`);
     } catch (error) {
       if (error instanceof StremThruError) {
@@ -341,10 +376,12 @@ export class StremThruService
       try {
         const batchResults = await Promise.all(
           batches.map(async (batch) => {
-            const result = await this.stremthru.store.checkMagnet({
-              magnet: batch,
-              sid,
-            });
+            const result = await this.store((store) =>
+              store.checkMagnet({
+                magnet: batch,
+                sid,
+              })
+            );
 
             assert.ok(
               result?.data,
@@ -414,7 +451,7 @@ export class StremThruService
       | { magnet?: never; torrent: File | string }
   ): Promise<DebridDownload> {
     try {
-      const result = await this.stremthru.store.addMagnet(input);
+      const result = await this.store((store) => store.addMagnet(input));
       assert.ok(
         result?.data,
         `Missing data from StremThru addMagnet: ${JSON.stringify(result)}`
@@ -447,10 +484,12 @@ export class StremThruService
     clientIp?: string
   ): Promise<string> {
     try {
-      const result = await this.stremthru.store.generateLink({
-        link,
-        clientIp,
-      });
+      const result = await this.store((store) =>
+        store.generateLink({
+          link,
+          clientIp,
+        })
+      );
       assert.ok(
         result?.data,
         `Missing data from StremThru generateTorrentLink: ${JSON.stringify(result)}`
@@ -474,10 +513,12 @@ export class StremThruService
     let totalItems = maxItems;
 
     while (offset < totalItems) {
-      const result = await this.stremthru.store.listMagnets({
-        limit,
-        offset,
-      });
+      const result = await this.store((store) =>
+        store.listMagnets({
+          limit,
+          offset,
+        })
+      );
       totalItems = Math.min(result.data.total_items, maxItems);
       for (const item of result.data.items) {
         allItems.push({
@@ -582,9 +623,11 @@ export class StremThruService
 
         const batchResults = await Promise.all(
           batches.map(async (batch) => {
-            const result = await this.stremthru.store.checkNewz({
-              hash: batch,
-            });
+            const result = await this.store((store) =>
+              store.checkNewz({
+                hash: batch,
+              })
+            );
             return result.data.items;
           })
         );
@@ -658,7 +701,7 @@ export class StremThruService
 
   public async getNzb(nzbId: string): Promise<DebridDownload> {
     try {
-      const result = await this.stremthru.store.getNewz(nzbId);
+      const result = await this.store((store) => store.getNewz(nzbId));
       assert.ok(
         result?.data,
         `Missing data from StremThru getNewz: ${JSON.stringify(result)}`
@@ -689,7 +732,7 @@ export class StremThruService
 
   public async addNzb(nzb: string, name: string): Promise<DebridDownload> {
     try {
-      const result = await this.stremthru.store.addNewz({ link: nzb });
+      const result = await this.store((store) => store.addNewz({ link: nzb }));
       assert.ok(
         result?.data,
         `Missing data from StremThru addNewz: ${JSON.stringify(result)}`
@@ -705,7 +748,7 @@ export class StremThruService
 
   public async removeNzb(nzbId: string): Promise<void> {
     try {
-      await this.stremthru.store.removeNewz(nzbId);
+      await this.store((store) => store.removeNewz(nzbId));
       logger.debug(`Removed newz ${nzbId} from ${this.serviceName}`);
     } catch (error) {
       if (error instanceof StremThruError) {
@@ -721,10 +764,12 @@ export class StremThruService
     clientIp?: string
   ): Promise<string> {
     try {
-      const result = await this.stremthru.store.generateNewzLink({
-        link,
-        clientIp,
-      });
+      const result = await this.store((store) =>
+        store.generateNewzLink({
+          link,
+          clientIp,
+        })
+      );
       assert.ok(
         result?.data,
         `Missing data from StremThru generateNewzLink: ${JSON.stringify(result)}`
@@ -750,10 +795,12 @@ export class StremThruService
 
     while (offset < totalItems) {
       try {
-        const result = await this.stremthru.store.listNewz({
-          limit,
-          offset,
-        });
+        const result = await this.store((store) =>
+          store.listNewz({
+            limit,
+            offset,
+          })
+        );
         totalItems = Math.min(result.data.total_items, maxItems);
         for (const item of result.data.items) {
           allItems.push({
