@@ -83,8 +83,9 @@ const streamsCache = Cache.getInstance<string, ParsedStream[]>(
   'streams',
   () => appConfig.resources.cache.stream.maxSize
 );
-// The addon did not answer (network, timeout, HTTP 5xx, 408, 429), unlike one
-// that refused the request or answered with no valid manifest.
+// The addon is out of service: it did not answer (network, timeout, HTTP 5xx,
+// 408, 429), its manifest is gone (404), or the instance owner disabled it.
+// Unlike one that refused the request or answered with no valid manifest.
 export class AddonUnavailableError extends Error {}
 registerLockErrorClass(AddonUnavailableError);
 
@@ -232,7 +233,7 @@ export class Wrapper {
         });
         if (!res.ok) {
           const message = `${res.status} - ${res.statusText}`;
-          throw res.status >= 500 || res.status === 408 || res.status === 429
+          throw res.status >= 500 || [404, 408, 429].includes(res.status)
             ? new AddonUnavailableError(message)
             : new Error(message);
         }

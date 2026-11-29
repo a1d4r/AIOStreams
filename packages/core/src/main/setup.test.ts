@@ -7,6 +7,9 @@ import type { AIOStreamsContext } from './types.js';
 
 process.env.ALLOW_PRIVATE_URLS = 'true';
 process.env.MANIFEST_INCREASED_TIMEOUT = '300';
+process.env.DISABLED_HOSTS = 'localhost:host off';
+process.env.DISABLED_ADDONS = 'torrentio:addon off';
+process.env.REMOVED_ADDONS = 'comet:addon gone';
 await import('../index.js');
 const { SettingsRepository } = await import('../db/index.js');
 const { initialiseConfig } = await import('../config/index.js');
@@ -77,15 +80,17 @@ const SAVE = {
   bypassManifestCache: true,
 };
 
-async function assertSkipped(path: string, reason: RegExp) {
-  const ctx = context([addon(path, 'skipped')], SAVE);
+async function assertSkipped(target: string | Addon, reason: RegExp) {
+  const skipped =
+    typeof target === 'string' ? addon(target, 'skipped') : target;
+  const ctx = context([skipped], SAVE);
   await fetchManifests(ctx);
   assert.equal(ctx.manifests.skipped, null);
   assert.match(ctx.addonInitialisationErrors[0]?.error ?? '', reason);
 }
 
 describe('fetchManifests on a save', () => {
-  for (const status of [500, 502, 408]) {
+  for (const status of [500, 502, 408, 404]) {
     it(`skips an addon answering ${status}`, async () => {
       await assertSkipped(`${status}`, new RegExp(`${status}`));
     });
@@ -110,12 +115,40 @@ describe('fetchManifests on a save', () => {
     assert.equal(ctx.manifests.live?.id, MANIFEST.id);
   });
 
-  for (const status of [400, 401, 403, 404]) {
+  for (const status of [400, 401, 403]) {
     it(`rejects an addon answering ${status}`, async () => {
       const ctx = context([addon(`${status}`, `r${status}`)], SAVE);
       await assert.rejects(fetchManifests(ctx), new RegExp(`${status}`));
     });
   }
+
+  it('skips an addon on a host the owner disabled', async () => {
+    const off = addon('ok', 'skipped');
+    off.manifestUrl = off.manifestUrl.replace('127.0.0.1', 'localhost');
+    await assertSkipped(off, /is disabled: host off/);
+  });
+
+  it('skips an addon the owner disabled', async () => {
+    const off = addon('ok', 'skipped');
+    off.preset.type = 'torrentio';
+    await assertSkipped(off, /is disabled: addon off/);
+  });
+
+  it('rejects an addon the owner removed', async () => {
+    const gone = addon('ok', 'gone');
+    gone.preset.type = 'comet';
+    await assert.rejects(
+      fetchManifests(context([gone], SAVE)),
+      /has been removed: addon gone/
+    );
+  });
+
+  it('rejects a disabled addon without skipUnavailableAddons', async () => {
+    const off = addon('ok', 'off');
+    off.preset.type = 'torrentio';
+    const ctx = context([off], { skipFailedAddons: false });
+    await assert.rejects(fetchManifests(ctx), /is disabled/);
+  });
 
   it('rejects an address that is not a URL', async () => {
     const invalid = addon('ok', 'invalid');

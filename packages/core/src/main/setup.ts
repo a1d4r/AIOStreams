@@ -222,17 +222,20 @@ export function validateAddon(ctx: AIOStreamsContext, addon: Addon): void {
         addon.preset.type
       )}`
     );
-  } else if (
+  }
+  // Disabled, by type or by host: the owner lifts it without the user saving
+  // again, so the addon is out of service, not a broken config.
+  else if (
     addon.preset.type &&
     FeatureControl.disabledAddons.has(addon.preset.type)
   ) {
-    throw new Error(
+    throw new AddonUnavailableError(
       `Addon ${getAddonName(addon)} is disabled: ${FeatureControl.disabledAddons.get(
         addon.preset.type
       )}`
     );
   } else if (FeatureControl.disabledHosts.has(manifestUrl.host.split(':')[0])) {
-    throw new Error(
+    throw new AddonUnavailableError(
       `Addon ${getAddonName(addon)} is disabled: ${FeatureControl.disabledHosts.get(
         manifestUrl.host.split(':')[0]
       )}`

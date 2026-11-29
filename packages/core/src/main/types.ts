@@ -31,7 +31,7 @@ export interface AIOStreamsResponse<T> {
 
 export interface AIOStreamsOptions {
   skipFailedAddons?: boolean;
-  /** With skipFailedAddons false: still skip addons that did not answer. */
+  /** With skipFailedAddons false: still skip addons that are out of service (AddonUnavailableError). */
   skipUnavailableAddons?: boolean;
   increasedManifestTimeout?: boolean;
   bypassManifestCache?: boolean;
