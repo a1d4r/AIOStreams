@@ -12,6 +12,7 @@ import {
 import { config as appConfig } from '../config/index.js';
 import { getAddonName } from '../utils/general.js';
 import { Wrapper } from './wrapper.js';
+import { validateAddon } from './setup.js';
 import { PresetManager } from '../presets/index.js';
 import { FeatureControl } from '../utils/feature.js';
 import { StreamContext, StreamUtils } from '../streams/index.js';
@@ -1210,6 +1211,7 @@ export async function getAddonCatalog(
   const actualAddonCatalogId = id.split('.').slice(1).join('.');
   let addonCatalogs: AddonCatalog[] = [];
   try {
+    validateAddon(ctx, addon);
     addonCatalogs = await new Wrapper(addon).getAddonCatalog(
       type,
       actualAddonCatalogId

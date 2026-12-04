@@ -8,6 +8,7 @@ import {
   userScopeKey,
 } from '../utils/index.js';
 import { Wrapper } from './wrapper.js';
+import { validateAddon } from './setup.js';
 import { createPosterService } from '../poster/index.js';
 import { getAddonName } from '../utils/general.js';
 import type {
@@ -151,6 +152,9 @@ export async function fetchRawCatalogItems(
   const extrasString = parsedExtras?.toString();
 
   try {
+    // Catalogs are asked of addons whose manifest failed too, so whatever
+    // validateAddon refuses (disabled, removed, self-scraping) stops here as well.
+    validateAddon(ctx, addon);
     const start = Date.now();
     const catalog = await new Wrapper(addon).getCatalog(
       actualType,

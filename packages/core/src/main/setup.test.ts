@@ -14,6 +14,8 @@ await import('../index.js');
 const { SettingsRepository } = await import('../db/index.js');
 const { initialiseConfig } = await import('../config/index.js');
 const { fetchManifests } = await import('./setup.js');
+const { fetchRawCatalogItems } = await import('./catalog.js');
+const { getAddonCatalog } = await import('./resources.js');
 
 const MANIFEST = {
   id: 'test.addon',
@@ -27,6 +29,7 @@ const MANIFEST = {
 
 let server: Server;
 let base: string;
+let requests: string[] = [];
 
 // Each path answers as the addon it stands for; /hang never does.
 before(async () => {
@@ -35,6 +38,7 @@ before(async () => {
   await initialiseConfig();
   server = createServer((req, res) => {
     const path = req.url ?? '';
+    requests.push(path);
     if (path.startsWith('/hang')) return;
     const status = Number(path.split('/')[1]);
     res.statusCode = status || 200;
@@ -88,6 +92,59 @@ async function assertSkipped(target: string | Addon, reason: RegExp) {
   assert.equal(ctx.manifests.skipped, null);
   assert.match(ctx.addonInitialisationErrors[0]?.error ?? '', reason);
 }
+
+describe('catalog requests to an addon the owner disabled', () => {
+  const offHost = () => {
+    const off = addon('offhost', 'offhost');
+    off.manifestUrl = off.manifestUrl.replace('127.0.0.1', 'localhost');
+    return off;
+  };
+  const offType = () => {
+    const off = addon('offtype', 'offtype');
+    off.preset.type = 'torrentio';
+    return off;
+  };
+
+  for (const [what, make] of [
+    ['host', offHost],
+    ['addon', offType],
+  ] as const) {
+    it(`fetchRawCatalogItems does not reach a disabled ${what}`, async () => {
+      const off = make();
+      requests = [];
+      const result = await fetchRawCatalogItems(
+        context([off], {}),
+        off.instanceId,
+        'top',
+        'movie'
+      );
+      assert.equal(result.success, false);
+      assert.match(result.error?.description ?? '', /is disabled/);
+      assert.deepEqual(requests, []);
+    });
+
+    it(`getAddonCatalog does not reach a disabled ${what}`, async () => {
+      const off = make();
+      requests = [];
+      const result = await getAddonCatalog(
+        context([off], {}),
+        'movie',
+        `${off.instanceId}.top`
+      );
+      assert.equal(result.success, false);
+      assert.match(result.errors[0]?.description ?? '', /is disabled/);
+      assert.deepEqual(requests, []);
+    });
+  }
+
+  it('still asks an enabled addon for its catalog', async () => {
+    const live = addon('livecat', 'livecat');
+    requests = [];
+    await fetchRawCatalogItems(context([live], {}), 'livecat', 'top', 'movie');
+    await getAddonCatalog(context([live], {}), 'movie', 'livecat.top');
+    assert.equal(requests.filter((p) => p.startsWith('/livecat/')).length, 2);
+  });
+});
 
 describe('fetchManifests on a save', () => {
   for (const status of [500, 502, 408, 404]) {
