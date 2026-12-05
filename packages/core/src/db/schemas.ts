@@ -1589,14 +1589,16 @@ export const ParsedStreamSchema = z.object({
     .optional(),
   // Addons with a copy of this torrent in the stream's duplicate group, set by
   // the deduplicator. `cached` holds the services the addon's own cache check
-  // reported cached (not ones shared from another copy). Output as
-  // streamData.sources.
+  // reported cached (not ones shared from another copy). `url` is the
+  // addon's playback URL for the same file on the stream's service, if it
+  // gave one other than the stream's. Output as streamData.sources.
   dedupSources: z
     .array(
       z.object({
         instanceId: z.string(),
         addon: z.string(),
         cached: z.array(z.enum(constants.SERVICES)),
+        url: z.string().optional(),
       })
     )
     .optional(),

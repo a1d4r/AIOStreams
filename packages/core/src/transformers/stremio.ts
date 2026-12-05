@@ -151,9 +151,10 @@ export class StremioTransformer {
             regexScore: stream.regexScore,
             rankedRegexesMatched: stream.rankedRegexesMatched,
             seadex: stream.seadex,
-            sources: stream.dedupSources?.map(({ addon, cached }) => ({
+            sources: stream.dedupSources?.map(({ addon, cached, url }) => ({
               addon,
               cached,
+              ...(url ? { url } : {}),
             })),
             ...(stream.unconfirmed ? { unconfirmed: stream.unconfirmed } : {}),
             id: stream.id,

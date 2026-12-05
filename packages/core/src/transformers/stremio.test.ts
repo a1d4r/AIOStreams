@@ -47,13 +47,18 @@ describe('StremioTransformer streamData.sources', () => {
             instanceId: 'torrentio',
             addon: 'Torrentio',
             cached: ['realdebrid', 'torbox'],
+            url: 'https://torrentio.example/resolve/abc/1',
           },
         ],
       }),
     ]);
     assert.deepEqual(response.streams[0].streamData.sources, [
       { addon: 'JacRed', cached: [] },
-      { addon: 'Torrentio', cached: ['realdebrid', 'torbox'] },
+      {
+        addon: 'Torrentio',
+        cached: ['realdebrid', 'torbox'],
+        url: 'https://torrentio.example/resolve/abc/1',
+      },
     ]);
   });
 

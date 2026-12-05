@@ -1554,6 +1554,116 @@ describe('deduplicate sources', () => {
     );
   });
 
+  // A debrid copy of one file of torrent abc: a 1 GB episode of a pack.
+  function copy(
+    preset: string,
+    service: { id: string; cached: boolean },
+    extra: Partial<ParsedStream> = {}
+  ): ParsedStream {
+    return {
+      ...torrent(preset, 'abc', service),
+      url: `https://${preset}.example/${service.id}/abc`,
+      filename: 'Show.S01E08.1080p.mkv',
+      size: 1_069_258_126,
+      ...extra,
+    } as ParsedStream;
+  }
+  const linksOf = (stream: ParsedStream | undefined) =>
+    stream?.dedupSources?.map(({ addon, url }) => [addon, url]);
+
+  it("links other addons' copies of the file on the stream's service", async () => {
+    const results = await deduplicator({ cached: 'per_service' }).deduplicate([
+      copy('comet', tb(true)),
+      copy('torrentio', tb(false)),
+      copy('mediafusion', rd(true)),
+      // Comet reports a tiny size for a pack's file: still the same file.
+      copy('jacred', tb(true), { size: 4_000_000 }),
+    ]);
+    const bySvc = Object.fromEntries(results.map((s) => [s.service?.id, s]));
+    assert.deepEqual(linksOf(bySvc.torbox), [
+      ['JacRed', undefined],
+      ['Comet', 'https://comet.example/torbox/abc'],
+      ['MediaFusion', undefined],
+      ['Torrentio', 'https://torrentio.example/torbox/abc'],
+    ]);
+    assert.deepEqual(linksOf(bySvc.realdebrid), [
+      ['MediaFusion', undefined],
+      ['JacRed', undefined],
+      ['Comet', undefined],
+      ['Torrentio', undefined],
+    ]);
+  });
+
+  it('links no copy of another file of the torrent', async () => {
+    const results = await deduplicator({ cached: 'per_service' }).deduplicate([
+      copy('jacred', tb(true)),
+      copy('comet', tb(true), { filename: 'Show.S01E09.1080p.mkv' }),
+      copy('torrentio', tb(true), { filename: undefined, size: undefined }),
+    ]);
+    for (const stream of results) {
+      assert.ok(linksOf(stream)?.every(([, url]) => url === undefined));
+    }
+  });
+
+  it('links at most three addons, in the addon order', async () => {
+    const streams = [
+      'jacred',
+      'comet',
+      'mediafusion',
+      'torrentio',
+      'extra',
+    ].map((preset) => copy(preset, tb(true)));
+    const results = await deduplicator({ cached: 'per_service' }).deduplicate(
+      streams
+    );
+    assert.deepEqual(
+      results[0].dedupSources
+        ?.filter((source) => source.url)
+        .map((source) => source.instanceId),
+      ['comet', 'mediafusion', 'torrentio']
+    );
+  });
+
+  it('links nothing when the user proxies streams', async () => {
+    const dedup = new StreamDeduplicator({
+      ...(
+        deduplicator({ cached: 'per_service' }) as unknown as {
+          userData: UserData;
+        }
+      ).userData,
+      proxy: { enabled: true, id: 'mediaflow', url: 'https://proxy.example' },
+    } as unknown as UserData);
+    const results = await dedup.deduplicate([
+      copy('jacred', tb(true)),
+      copy('comet', tb(true)),
+    ]);
+    assert.ok(linksOf(results[0])?.every(([, url]) => url === undefined));
+  });
+
+  it('keeps links an earlier pass recorded, for its service and file', async () => {
+    const first = await deduplicator({ cached: 'per_service' }).deduplicate([
+      copy('comet', tb(true)),
+      copy('torrentio', tb(true)),
+    ]);
+    assert.deepEqual(linksOf(first[0]), [
+      ['Comet', undefined],
+      ['Torrentio', 'https://torrentio.example/torbox/abc'],
+    ]);
+    const second = await deduplicator({ cached: 'per_service' }).deduplicate([
+      ...first,
+      copy('jacred', tb(true)),
+      copy('mediafusion', rd(true)),
+    ]);
+    const bySvc = Object.fromEntries(second.map((s) => [s.service?.id, s]));
+    assert.deepEqual(linksOf(bySvc.torbox), [
+      ['JacRed', undefined],
+      ['Comet', 'https://comet.example/torbox/abc'],
+      ['MediaFusion', undefined],
+      ['Torrentio', 'https://torrentio.example/torbox/abc'],
+    ]);
+    assert.ok(linksOf(bySvc.realdebrid)?.every(([, url]) => url === undefined));
+  });
+
   it('skips streams without an infoHash and copies of other torrents', async () => {
     const http = {
       ...torrent('comet', undefined),

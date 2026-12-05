@@ -25,6 +25,9 @@ import { MAX_NAME_LENGTH, stripRepostSuffixes } from '../parser/title.js';
 
 type MergeOptions = NonNullable<NonNullable<UserData['deduplicator']>['merge']>;
 type FailoverVariant = NonNullable<ParsedStream['failoverVariants']>[number];
+// Spare links one stream's sources carry (attachSources): a client tries two
+// or three at most, and an addon's URL can hold a 1-2 KB config.
+const MAX_SPARE_LINKS = 3;
 type Tiebreaker = NonNullable<
   NonNullable<UserData['deduplicator']>['tiebreakers']
 >[number];
@@ -479,7 +482,7 @@ class StreamDeduplicator {
     }
 
     for (const group of finalDuplicateGroupsMap.values()) {
-      this.attachSources(group, processedStreams);
+      this.attachSources(group, processedStreams, torrentKeys);
     }
 
     let deduplicatedStreams = StreamUtils.mergeStreams(
@@ -563,9 +566,44 @@ class StreamDeduplicator {
    * comes first, then the rest in the user's addon order; each addon appears
    * once. `cached` lists the services the addon's own cache check reported
    * cached, so status shared by shareCacheStatus does not count.
+   *
+   * `url` is the playback URL of another addon's debrid copy of the same file
+   * (same torrentFileKeys key) on the kept stream's service: a spare link a
+   * client can try when the stream's own link gives no video. An addon's
+   * file index can't tell the file, other addons number files differently.
+   * A URL an earlier pass recorded holds for its carrier's service and file.
+   * At most MAX_SPARE_LINKS per stream, in the user's addon order; none when
+   * the user's proxy is on, as the links would bypass it.
    */
-  private attachSources(group: ParsedStream[], kept: Set<ParsedStream>): void {
+  private attachSources(
+    group: ParsedStream[],
+    kept: Set<ParsedStream>,
+    fileKeys: Map<ParsedStream, string> | undefined
+  ): void {
     type Source = NonNullable<ParsedStream['dedupSources']>[number];
+    // A debrid copy's service and file: where its URL plays.
+    const fileOnServiceOf = (stream: ParsedStream) => {
+      const key = fileKeys?.get(stream);
+      return stream.type === 'debrid' &&
+        stream.service &&
+        key &&
+        !this.userData.proxy?.enabled
+        ? `${stream.service.id}|${key}`
+        : undefined;
+    };
+    // `${hash}|${instanceId}|${fileOnService}` -> the addon's URLs there.
+    const links = new Map<string, string[]>();
+    const addLink = (
+      hash: string,
+      instanceId: string,
+      fileOnService: string,
+      url: string
+    ) => {
+      const key = `${hash}|${instanceId}|${fileOnService}`;
+      const list = links.get(key);
+      if (list) list.push(url);
+      else links.set(key, [url]);
+    };
     const byHash = new Map<string, Map<string, Source>>();
     const add = (hash: string, source: Source) => {
       let sources = byHash.get(hash);
@@ -593,6 +631,14 @@ class StreamDeduplicator {
         cached: service?.cached && !service.cacheShared ? [service.id] : [],
       });
       for (const source of stream.dedupSources ?? []) add(hash, source);
+      const fileOnService = fileOnServiceOf(stream);
+      if (!fileOnService) continue;
+      if (stream.url) {
+        addLink(hash, stream.addon.preset.id, fileOnService, stream.url);
+      }
+      for (const { instanceId, url } of stream.dedupSources ?? []) {
+        if (url) addLink(hash, instanceId, fileOnService, url);
+      }
     }
     if (byHash.size === 0) return;
 
@@ -611,18 +657,31 @@ class StreamDeduplicator {
       const hash = stream.torrent?.infoHash?.toLowerCase();
       if (!hash || !kept.has(stream)) continue;
       const own = stream.addon.preset.id;
+      const fileOnService = fileOnServiceOf(stream);
+      let spare = 0;
       stream.dedupSources = [...byHash.get(hash)!.values()]
         .sort(
           (a, b) =>
             Number(b.instanceId === own) - Number(a.instanceId === own) ||
             rank(presetIds, a.instanceId) - rank(presetIds, b.instanceId)
         )
-        .map((source) => ({
-          ...source,
-          cached: [...source.cached].sort(
-            (a, b) => rank(services, a) - rank(services, b)
-          ),
-        }));
+        .map(({ instanceId, addon, cached }) => {
+          const url =
+            fileOnService && instanceId !== own && spare < MAX_SPARE_LINKS
+              ? links
+                  .get(`${hash}|${instanceId}|${fileOnService}`)
+                  ?.find((link) => link !== stream.url)
+              : undefined;
+          if (url) spare++;
+          return {
+            instanceId,
+            addon,
+            cached: [...cached].sort(
+              (a, b) => rank(services, a) - rank(services, b)
+            ),
+            ...(url ? { url } : {}),
+          };
+        });
     }
   }
 
