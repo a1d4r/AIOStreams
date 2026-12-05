@@ -5,6 +5,7 @@ import '../../index.js';
 import { settingsStore } from '../../config/index.js';
 import { SettingsRepository } from '../../db/repositories/settings.js';
 import { StremThruService } from '../../debrid/stremthru.js';
+import { DebridError } from '../../debrid/index.js';
 import { processTorrents, processTorrentsForP2P } from './debrid.js';
 import type {
   DebridDownload,
@@ -269,6 +270,58 @@ describe('processTorrents', () => {
     );
 
     assert.deepEqual(checked, [[hash('a'), hash('b')]]);
+  });
+
+  function failCheck(statusCode: number, code: DebridError['code']) {
+    mock.method(StremThruService.prototype, 'checkMagnets', async () => {
+      throw new DebridError('404 page not found', {
+        statusCode,
+        statusText: '',
+        code,
+        headers: {},
+      });
+    });
+  }
+
+  it('keeps the releases as not cached when the check fails', async () => {
+    failCheck(404, 'NOT_FOUND');
+
+    const { results, errors } = await processTorrents(
+      [
+        torrent('a', 'Show.Name.S02E03.1080p.WEB-DL'),
+        torrent('b', 'Show.Name.S05E01.1080p.WEB-DL'), // another season
+      ],
+      [{ id: 'realdebrid', credential: 'token' }],
+      'tt0000001:2:3',
+      metadata,
+      undefined,
+      false
+    );
+
+    assert.deepEqual(
+      errors.map((e) => [e.serviceId, e.error.message]),
+      [['realdebrid', '404 page not found']]
+    );
+    assert.deepEqual(
+      results.map((r) => [r.hash, r.service, r.file.index]),
+      [[hash('a'), { id: 'realdebrid', cached: false, library: false }, -1]]
+    );
+  });
+
+  it('drops the releases when the key is refused', async () => {
+    failCheck(401, 'UNAUTHORIZED');
+
+    const { results, errors } = await processTorrents(
+      [torrent('a', 'Show.Name.S02E03.1080p.WEB-DL')],
+      [{ id: 'realdebrid', credential: 'token' }],
+      'tt0000001:2:3',
+      metadata,
+      undefined,
+      false
+    );
+
+    assert.deepEqual(results, []);
+    assert.equal(errors.length, 1);
   });
 });
 

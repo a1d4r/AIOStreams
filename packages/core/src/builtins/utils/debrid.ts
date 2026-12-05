@@ -29,6 +29,7 @@ import {
   hashNzbUrl,
   sentNzbHash,
   parseFileNames,
+  DebridError,
 } from '../../debrid/index.js';
 import {
   hasTranslationOfRussianOriginal,
@@ -228,17 +229,22 @@ export async function processTorrents(
   // Run all service checks in parallel and collect both results and errors
   const servicePromises = debridServices.map(async (service) => {
     try {
-      const serviceResult = await processTorrentsForDebridService(
-        torrents,
-        service,
-        stremioId,
-        metadata,
-        clientIp,
-        checkOwned,
-        sharedParsedTitlesMap,
-        softMatching
-      );
-      return { serviceId: service.id, ...serviceResult, error: null };
+      const { checkError, ...serviceResult } =
+        await processTorrentsForDebridService(
+          torrents,
+          service,
+          stremioId,
+          metadata,
+          clientIp,
+          checkOwned,
+          sharedParsedTitlesMap,
+          softMatching
+        );
+      return {
+        serviceId: service.id,
+        ...serviceResult,
+        error: checkError ?? null,
+      };
     } catch (error) {
       if (error instanceof Error && error.stack) {
         delete error.stack;
@@ -321,6 +327,7 @@ async function processTorrentsForDebridService(
   cachedCount: number;
   uncachedCount: number;
   torrentsIn: number;
+  checkError?: Error;
 }> {
   const startTime = Date.now();
   const debridService = getDebridService(
@@ -362,11 +369,34 @@ async function processTorrentsForDebridService(
 
   const results: TorrentWithSelectedFile[] = [];
 
-  const magnetCheckResults = await debridService.checkMagnets(
-    torrents.map((torrent) => torrent.hash),
-    stremioId,
-    checkOwned
-  );
+  // A failed check says nothing about the releases: keep them as not cached,
+  // and they still play if the service has them. A bad key or an unpaid
+  // account plays nothing, so those still lose every row. FORBIDDEN and
+  // TOO_MANY_REQUESTS keep them: a StremThru instance answers 403 or 429 for
+  // itself, not for the key.
+  let checkError: Error | undefined;
+  let magnetCheckResults: DebridDownload[] = [];
+  try {
+    magnetCheckResults = await debridService.checkMagnets(
+      torrents.map((torrent) => torrent.hash),
+      stremioId,
+      checkOwned
+    );
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      (error instanceof DebridError &&
+        (error.code === 'UNAUTHORIZED' || error.code === 'PAYMENT_REQUIRED'))
+    ) {
+      throw error;
+    }
+    delete error.stack;
+    logger.error(
+      `Could not check cached torrents with ${service.id}, keeping them as not cached:`,
+      error
+    );
+    checkError = error;
+  }
   const magnetCheckMs = Date.now() - startTime;
   const magnetCheckTime = getTimeTakenSincePoint(startTime);
   logger.debug(`Retrieved magnet status from debrid`, {
@@ -546,6 +576,7 @@ async function processTorrentsForDebridService(
     cachedCount,
     uncachedCount,
     torrentsIn: torrents.length,
+    checkError,
   };
 }
 
