@@ -2,7 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import '../index.js';
 import type { ParsedFile, ParsedStream } from '../db/schemas.js';
-import { isUnnumberedSingleFile } from './episode-extras.js';
+import FileParser from '../parser/file.js';
+import { isUnnumberedSingleFile, kaiFanEditCheck } from './episode-extras.js';
 
 function stream(
   fields: Partial<ParsedStream> & { parsedFile?: Partial<ParsedFile> }
@@ -130,6 +131,61 @@ describe('isUnnumberedSingleFile', () => {
         }),
         [14]
       ),
+      false
+    );
+  });
+});
+
+const kai = (titles: string[], filename: string, folderName?: string) =>
+  kaiFanEditCheck(titles)(
+    stream({
+      filename,
+      folderName,
+      parsedFile: FileParser.parse(filename) as ParsedFile,
+    })
+  );
+
+describe('kaiFanEditCheck', () => {
+  it('flags the Kaï and Fan-Kai markers in any spelling', () => {
+    const titles = ['Show Name'];
+    assert.equal(kai(titles, '[Group] Show Name Kaï 14 - Title.mkv'), true);
+    // combining diaeresis
+    assert.equal(kai(titles, '[Group] Show Name Kai\u0308 14.mkv'), true);
+    assert.equal(kai(titles, 'Show Name S01E05 KAÏ.mkv'), true);
+    assert.equal(kai(titles, 'Show.Name.Fan.Kai.14.mkv'), true);
+    assert.equal(kai(titles, 'Show_Name_Fan_Kai_14.mkv'), true);
+    assert.equal(
+      kai(titles, 'Episode 14.mkv', '[Group] Show Name Kai (Fan-Kai) [1080p]'),
+      true
+    );
+    // under any requested title
+    assert.equal(kai(['Other Name'], 'Show Name Kaï 14.mkv'), true);
+  });
+
+  it('flags a bare Kai right after the requested title', () => {
+    assert.equal(kai(['Show Name'], 'Show Name Kai - 14 [1080p].mkv'), true);
+    assert.equal(kai(['Show Name'], 'Show.Name.Kai.14.mkv'), true);
+    assert.equal(kai(['Shōw: Name'], 'Show Name Kai 14.mkv'), true);
+    assert.equal(kai(['Show Name'], '[Group] Show: Name Kai - 14.mkv'), true);
+  });
+
+  it('ignores Kai in episode titles and character names', () => {
+    const titles = ['Show Name'];
+    assert.equal(kai(titles, 'Show Name - Kai Returns.mkv'), false);
+    assert.equal(kai(titles, 'Show Name (Kai) 05.mkv'), false);
+    assert.equal(kai(titles, 'Show Name - Kai - S01E05.mkv'), false);
+    assert.equal(kai(titles, 'Show Name Kai Returns S01E05.mkv'), false);
+    assert.equal(kai(titles, '[Kai] Show Name - 05 [1080p].mkv'), false);
+    assert.equal(kai(['Show Kaisen'], 'Show Kaisen 05.mkv'), false);
+  });
+
+  it('keeps everything when a requested title has Kai in it', () => {
+    assert.equal(
+      kai(['Show Name', 'Show Name Kai'], 'Show Name Kai - 14.mkv'),
+      false
+    );
+    assert.equal(
+      kai(['Show Name', 'Show Kai\u0308'], 'Show Name Kaï 14.mkv'),
       false
     );
   });

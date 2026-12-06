@@ -131,3 +131,24 @@ describe('season/episode matching of unnumbered single files', () => {
     );
   });
 });
+
+describe('season/episode matching of Kai fan edits', () => {
+  it('drops a fan edit for an episode only', async () => {
+    const files = [
+      '[Group] Show Name Kaï 14 - Title [1080p].mkv',
+      '[Group] Show Name - 14 [1080p].mkv',
+    ];
+    assert.deepEqual(
+      await kept(files, { id: 'tt0000001:1:14', metadata: {} }),
+      files.slice(1)
+    );
+    assert.deepEqual(
+      await kept(files.slice(0, 1), {
+        type: 'movie',
+        id: 'tt0000001',
+        metadata: {},
+      }),
+      files.slice(0, 1)
+    );
+  });
+});

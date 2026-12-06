@@ -3,8 +3,9 @@ import { VIDEO_FILE_EXTENSIONS } from '../debrid/utils.js';
 
 /**
  * Checks for releases that the season/episode check lets through on an
- * episode request because they carry no number that could be wrong, such as
- * movies, OVAs and specials shipped as a single file.
+ * episode request because they carry no number that could be wrong (movies,
+ * OVAs and specials shipped as a single file) or are numbered in another
+ * scheme (fan edits that renumber the episodes they keep).
  */
 
 const isVideoFilename = (name: string) => {
@@ -59,4 +60,61 @@ export function isUnnumberedSingleFile(
   const filename = stream.filename;
   if (!filename || !isVideoFilename(filename)) return false;
   return !episodeNumbers.some((n) => namesNumber(filename, n));
+}
+
+// lower case without accents, with each run of other characters turned into
+// a space when it's only spaces, dots or underscores, or else into a dash
+const foldName = (name: string) =>
+  name
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, (run) => (/^[\s._]+$/.test(run) ? ' ' : '-'));
+
+// `Kaï` (also with a combining diaeresis) and `Fan-Kai` in any spelling
+const FAN_KAI_MARKER =
+  /(?<![\p{L}\p{N}])(?:fan[\s._-]?ka[iï]|kaï)(?![\p{L}\p{N}])/iu;
+
+/**
+ * Builds the check for "Kai" fan edits (Fan-Kai and the like) of the
+ * requested series. These cut and renumber the episodes, so their numbers
+ * don't match the series'.
+ *
+ * `Kaï` and `Fan-Kai` count anywhere in the name. A bare "Kai" only counts
+ * right after one of the requested titles with nothing but spaces, dots or
+ * underscores between (`Show.Name.Kai.14.mkv`), and not when the name has a
+ * season and an episode, as character names and episode titles use it too
+ * (`Show Name - Kai Returns`, `Show Name (Kai) 05`). Nothing counts when a
+ * requested title has "Kai" in it.
+ */
+export function kaiFanEditCheck(
+  requestedTitles: string[]
+): (stream: ParsedStream) => boolean {
+  const titleWords = requestedTitles.map((title) =>
+    foldName(title).split(/[ -]/).filter(Boolean)
+  );
+  if (titleWords.some((words) => words.includes('kai'))) return () => false;
+  // folded names hold only letters, digits, spaces and dashes, so the pattern
+  // needs no Unicode classes, which are slow to compile for many titles
+  const titlePatterns = titleWords
+    .filter((words) => words.length)
+    .map((words) => words.join('[ -]'));
+  const titleThenKai = titlePatterns.length
+    ? new RegExp(`(?<![^ -])(?:${titlePatterns.join('|')}) kai(?![^ -])`)
+    : undefined;
+  return (stream) => {
+    const names = [stream.filename, stream.folderName].filter(
+      (name): name is string => !!name
+    );
+    if (names.some((name) => FAN_KAI_MARKER.test(name.normalize('NFC')))) {
+      return true;
+    }
+    if (
+      !titleThenKai ||
+      (stream.parsedFile?.seasons?.length && stream.parsedFile.episodes?.length)
+    ) {
+      return false;
+    }
+    return names.some((name) => titleThenKai.test(foldName(name)));
+  };
 }
