@@ -815,6 +815,12 @@ export async function selectFileInTorrentOrNZB(
   const files = debridDownload.files;
   const maxSize =
     torrentOrNZB.size || files.reduce((max, f) => Math.max(max, f.size), 0);
+  // a movie has no episode to match: numbers read as episodes earn nothing
+  const isMovie =
+    metadata !== undefined &&
+    metadata.season === undefined &&
+    metadata.episode === undefined &&
+    metadata.absoluteEpisode === undefined;
 
   // Score each file
   const fileScores: {
@@ -925,7 +931,7 @@ export async function selectFileInTorrentOrNZB(
         score -= 800;
         fileReport.scoreBreakdown.wrongDatePenalty = -800;
       }
-    } else if (parsed && !isEpisodeWrong(parsed, metadata)) {
+    } else if (parsed && !isMovie && !isEpisodeWrong(parsed, metadata)) {
       const parsedEpisodesCount = parsed.episodes?.length || 0;
       const parsedHasSeason = parsed.seasons && parsed.seasons.length > 0;
       const isExactMatch = parsedEpisodesCount === 1;
