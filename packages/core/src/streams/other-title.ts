@@ -155,28 +155,34 @@ export function prepareTitles(titles: Iterable<string | undefined>): string[] {
   return [...out];
 }
 
-/** Titles by their first word: only those whose first word is in a name. */
+/** Titles as a tree of words: a name is read once, word by word. */
 class TitleIndex {
-  private byFirst = new Map<string, { title: string; group: number }[]>();
+  private prefixes = new Set<string>();
+  private groups = new Map<string, number[]>();
 
   add(titles: string[], group: number) {
     for (const title of titles) {
-      const first = title.slice(1, title.indexOf(' ', 1));
-      const list = this.byFirst.get(first) ?? [];
-      list.push({ title, group });
-      this.byFirst.set(first, list);
+      const words = title.trim().split(' ');
+      for (let n = 1; n <= words.length; n++) {
+        this.prefixes.add(words.slice(0, n).join(' '));
+      }
+      const key = words.join(' ');
+      this.groups.set(key, [...(this.groups.get(key) ?? []), group]);
     }
   }
 
   /** The length of the longest title of each group the name has. */
   longest(name: string): Map<number, number> {
     const found = new Map<number, number>();
-    for (const word of new Set(name.split(' '))) {
-      for (const { title, group } of this.byFirst.get(word) ?? []) {
-        const length = title.length - 2;
-        if (length > (found.get(group) ?? 0) && has(name, title)) {
-          found.set(group, length);
+    const words = name.trim().split(' ');
+    for (let i = 0; i < words.length; i++) {
+      let run = words[i];
+      for (let j = i + 1; this.prefixes.has(run); j++) {
+        for (const group of this.groups.get(run) ?? []) {
+          found.set(group, Math.max(found.get(group) ?? 0, run.length));
         }
+        if (j === words.length) break;
+        run += ' ' + words[j];
       }
     }
     return found;
