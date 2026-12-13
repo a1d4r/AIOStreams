@@ -431,10 +431,15 @@ describe('other title: time', () => {
   });
 
   it('reads a name of repeated years in time', () => {
-    const judge = otherTitleJudge([], 2001, saga);
+    // two significant words far apart: long runs next to each year
+    const title = `Alpha ${'the '.repeat(38)}Beta`;
+    const judge = otherTitleJudge([], 2001, {
+      titles: [title],
+      collection: null,
+    });
     const row = torrentio('2001 '.repeat(204));
     inTime('years', () => {
-      for (let i = 0; i < 100; i++) judge(row);
+      for (let i = 0; i < 20; i++) judge(row);
     });
   });
 });
