@@ -79,6 +79,7 @@ function context(
     }),
     getMetadata: async () => metadata,
     getReleaseDates: async () => undefined,
+    getCollection: async () => undefined,
     getEpisodeAirDate: async () => undefined,
     getEpisodeRuntime: async () => undefined,
     getSeaDex: async () => undefined,

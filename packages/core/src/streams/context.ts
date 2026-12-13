@@ -15,6 +15,7 @@ import {
   type PermittedPatterns,
 } from '../utils/index.js';
 import { SeaDexResult } from '../utils/seadex.js';
+import type { FilmCollection } from './other-title.js';
 import {
   calculateAbsoluteEpisode,
   isNonAnimeAbsoluteEligible,
@@ -88,6 +89,7 @@ export class StreamContext {
   // Release dates for digital release filter (movie only)
   private _releaseDates: ReleaseDate[] | undefined;
   private _releaseDatesPromise: Promise<ReleaseDate[] | undefined> | undefined;
+  private _collectionPromise: Promise<FilmCollection | undefined> | undefined;
 
   // Episode details for series digital release filter and bitrate calculation
   private _episodeDetails: { airDate?: string; runtime?: number } | undefined;
@@ -374,6 +376,51 @@ export class StreamContext {
   }
 
   /**
+   * Start fetching the movie's TMDB collection (for soft matching): the
+   * results of another part, a pack or another film are unconfirmed.
+   */
+  public startCollectionFetch(): void {
+    if (
+      this._collectionPromise ||
+      this.userData.softMatching?.enabled !== true ||
+      this.type !== 'movie' ||
+      !(
+        this.userData.tmdbAccessToken ||
+        this.userData.tmdbApiKey ||
+        appConfig.metadata.tmdb.accessToken ||
+        appConfig.metadata.tmdb.apiKey
+      )
+    ) {
+      return;
+    }
+    this._collectionPromise = (async () => {
+      const metadata = await this.getMetadata();
+      if (!metadata?.tmdbId) return undefined;
+      try {
+        return await new TMDBMetadata({
+          accessToken: this.userData.tmdbAccessToken,
+          apiKey: this.userData.tmdbApiKey,
+        }).getFilmCollection(metadata.tmdbId);
+      } catch (error) {
+        logger.warn(
+          {
+            id: this.id,
+            err: error instanceof Error ? error.message : String(error),
+          },
+          'failed to fetch the collection of the movie'
+        );
+        return undefined;
+      }
+    })();
+  }
+
+  /** The movie's titles and collection; undefined when TMDB did not answer. */
+  public getCollection(): Promise<FilmCollection | undefined> {
+    this.startCollectionFetch();
+    return this._collectionPromise ?? Promise.resolve(undefined);
+  }
+
+  /**
    * Start fetching episode details asynchronously (for series digital release filter and bitrate).
    */
   public startEpisodeDetailsFetch(): void {
@@ -501,6 +548,7 @@ export class StreamContext {
     this.startMetadataFetch();
     this.startSeaDexFetch();
     this.startReleaseDatesFetch();
+    this.startCollectionFetch();
     this.startEpisodeDetailsFetch();
   }
 

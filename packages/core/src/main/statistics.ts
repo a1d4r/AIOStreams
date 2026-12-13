@@ -191,6 +191,7 @@ export function buildStatistics(
         ['Title match', phases.titleMatch, '🔤'],
         ['Year match', phases.yearMatch, '📅'],
         ['Season/Ep', phases.seasonEpisodeMatch, '📺'],
+        ['Other title', phases.otherTitle, '🎞️'],
       ];
       const activePhases = phaseRows.filter(
         ([, p]) => (p as typeof phases.titleMatch).count > 0

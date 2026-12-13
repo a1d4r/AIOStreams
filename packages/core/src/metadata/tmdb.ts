@@ -10,6 +10,7 @@ import { deduplicateTitles, Metadata, MetadataTitle } from './utils.js';
 import { iso31661ToIso6391 } from '../utils/languages.js';
 import { normaliseCountryCode } from '../utils/countries.js';
 import { z } from 'zod';
+import type { FilmCollection } from '../streams/other-title.js';
 
 export type TMDBIdType = 'imdb_id' | 'tmdb_id' | 'tvdb_id';
 
@@ -135,6 +136,35 @@ const ReleaseDatesResponseSchema = z.object({
     })
   ),
 });
+
+// a movie with every title, for the results of another film (other-title.ts)
+const MovieTitlesSchema = MovieDetailsSchema.extend({
+  belongs_to_collection: z.object({ id: z.number() }).nullish(),
+  alternative_titles: MovieAlternativeTitlesSchema.optional(),
+  translations: TranslationsSchema.omit({ id: true }).optional(),
+});
+
+const CollectionSchema = z.object({
+  name: z.string(),
+  original_name: z.string().optional(),
+  parts: z.array(
+    z.object({ id: z.number(), release_date: z.string().nullish() })
+  ),
+});
+
+interface MovieTitles {
+  id: number;
+  date?: string;
+  collectionId?: number;
+  titles: string[];
+  en?: string;
+  ru?: string;
+}
+
+interface Collection {
+  names: string[];
+  parts: { id: number; date?: string }[];
+}
 
 const TVEpisodeDetailsSchema = z.object({
   id: z.number(),
@@ -327,6 +357,10 @@ export class TMDBMetadata {
     Cache.getInstance<string, TMDBTitle[]>('tmdb_recommendations');
   private static readonly imdbIdCache: Cache<string, string> =
     Cache.getInstance<string, string>('tmdb_imdb_id');
+  private static readonly movieTitlesCache: Cache<string, MovieTitles> =
+    Cache.getInstance<string, MovieTitles>('tmdb_movie_titles');
+  private static readonly collectionCache: Cache<string, Collection> =
+    Cache.getInstance<string, Collection>('tmdb_collection');
   public constructor(auth?: { accessToken?: string; apiKey?: string }) {
     if (
       !auth?.accessToken &&
@@ -649,6 +683,116 @@ export class TMDBMetadata {
     if (this.apiKey) {
       url.searchParams.set('api_key', this.apiKey);
     }
+  }
+
+  private async fetchJson(path: string, query: Record<string, string> = {}) {
+    const url = new URL(API_BASE_URL + path);
+    for (const [key, value] of Object.entries(query)) {
+      url.searchParams.set(key, value);
+    }
+    this.addSearchParams(url);
+    const response = await makeRequest(url.toString(), {
+      timeout: 5000,
+      headers: this.getHeaders(),
+    });
+    if (!response.ok) {
+      throw new Error(`${response.status} - ${response.statusText}`);
+    }
+    return response.json();
+  }
+
+  /** Every title of a movie; with no language, `title` is the English one. */
+  private async getMovieTitles(tmdbId: number): Promise<MovieTitles> {
+    const key = String(tmdbId);
+    const cached = await TMDBMetadata.movieTitlesCache.get(key);
+    if (cached) return cached;
+    const movie = MovieTitlesSchema.parse(
+      await this.fetchJson(`/movie/${tmdbId}`, {
+        append_to_response: 'alternative_titles,translations',
+      })
+    );
+    const translations = movie.translations?.translations ?? [];
+    const ru = translations
+      .filter((t) => t.iso_639_1 === 'ru' && t.data.title)
+      .sort(
+        (a, b) => Number(b.iso_3166_1 === 'RU') - Number(a.iso_3166_1 === 'RU')
+      )[0];
+    const titles: MovieTitles = {
+      id: movie.id,
+      date: movie.release_date || undefined,
+      collectionId: movie.belongs_to_collection?.id,
+      titles: [
+        movie.title,
+        movie.original_title,
+        ...(movie.alternative_titles?.titles ?? []).map((t) => t.title),
+        ...translations.map((t) => t.data.title),
+      ].filter((t): t is string => !!t),
+      en: movie.title || undefined,
+      ru: ru?.data.title,
+    };
+    await TMDBMetadata.movieTitlesCache.set(key, titles, TITLE_CACHE_TTL);
+    return titles;
+  }
+
+  private async getCollection(collectionId: number): Promise<Collection> {
+    const key = String(collectionId);
+    const cached = await TMDBMetadata.collectionCache.get(key);
+    if (cached) return cached;
+    const [collection, translations] = await Promise.all([
+      this.fetchJson(`/collection/${collectionId}`).then((json) =>
+        CollectionSchema.parse(json)
+      ),
+      this.fetchJson(`/collection/${collectionId}/translations`).then((json) =>
+        TranslationsSchema.parse(json)
+      ),
+    ]);
+    const result: Collection = {
+      names: [
+        collection.name,
+        collection.original_name,
+        ...translations.translations.map((t) => t.data.title || t.data.name),
+      ].filter((t): t is string => !!t),
+      parts: collection.parts.map((p) => ({
+        id: p.id,
+        date: p.release_date || undefined,
+      })),
+    };
+    await TMDBMetadata.collectionCache.set(key, result, TITLE_CACHE_TTL);
+    return result;
+  }
+
+  /** A movie's titles and its collection's parts, cached for a week. */
+  public async getFilmCollection(tmdbId: number): Promise<FilmCollection> {
+    const film = await this.getMovieTitles(tmdbId);
+    if (film.collectionId === undefined) {
+      return { titles: film.titles, collection: null };
+    }
+    const { names, parts } = await this.getCollection(film.collectionId);
+    // by release date, the undated last
+    const byDate = [...parts].sort((a, b) =>
+      a.date && b.date
+        ? a.date.localeCompare(b.date)
+        : a.date
+          ? -1
+          : b.date
+            ? 1
+            : 0
+    );
+    const dated = byDate.filter((p) => p.date);
+    const others = await Promise.all(
+      byDate
+        .filter((p) => p.id !== film.id)
+        .map((p) => this.getMovieTitles(p.id))
+    );
+    return {
+      titles: film.titles,
+      collection: {
+        names,
+        ord: dated.findIndex((p) => p.id === film.id) + 1,
+        size: dated.length,
+        others: others.map(({ titles, ru, en }) => ({ titles, ru, en })),
+      },
+    };
   }
 
   public async getReleaseDates(tmdbId: number): Promise<ReleaseDate[]> {

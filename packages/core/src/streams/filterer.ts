@@ -32,6 +32,7 @@ import { ReleaseDate } from '../metadata/tmdb.js';
 import { StreamContext, ExtendedMetadata } from './context.js';
 import { AnimeType } from '../anime-database/types.js';
 import { isUnnumberedSingleFile, kaiFanEditCheck } from './episode-extras.js';
+import { OtherTitleJudge, otherTitleJudge } from './other-title.js';
 
 const logger = createLogger('filterer');
 
@@ -155,6 +156,7 @@ export interface FilterTimings {
     titleMatch: PhaseTimingStats;
     yearMatch: PhaseTimingStats;
     seasonEpisodeMatch: PhaseTimingStats;
+    otherTitle: PhaseTimingStats;
   };
 }
 
@@ -173,6 +175,8 @@ class StreamFilterer {
   private countedUnconfirmedIds = new Set<string>();
   /** filter() runs many times per request; the title caches key on identity. */
   private requestedTitleStrings = new WeakMap<ExtendedMetadata, string[]>();
+  /** The checks of another film's results, built once per request. */
+  private otherTitleJudges = new WeakMap<StreamContext, OtherTitleJudge>();
 
   constructor(userData: UserData) {
     this.userData = userData;
@@ -255,6 +259,7 @@ class StreamFilterer {
         titleMatch: { totalMs: 0, maxMs: 0, minMs: Infinity, count: 0 },
         yearMatch: { totalMs: 0, maxMs: 0, minMs: Infinity, count: 0 },
         seasonEpisodeMatch: { totalMs: 0, maxMs: 0, minMs: Infinity, count: 0 },
+        otherTitle: { totalMs: 0, maxMs: 0, minMs: Infinity, count: 0 },
       },
     };
   }
@@ -303,6 +308,7 @@ class StreamFilterer {
         titleMatch: { ...this.filterTimings.phases.titleMatch },
         yearMatch: { ...this.filterTimings.phases.yearMatch },
         seasonEpisodeMatch: { ...this.filterTimings.phases.seasonEpisodeMatch },
+        otherTitle: { ...this.filterTimings.phases.otherTitle },
       },
     };
   }
@@ -320,6 +326,7 @@ class StreamFilterer {
         titleMatch: { totalMs: 0, maxMs: 0, minMs: Infinity, count: 0 },
         yearMatch: { totalMs: 0, maxMs: 0, minMs: Infinity, count: 0 },
         seasonEpisodeMatch: { totalMs: 0, maxMs: 0, minMs: Infinity, count: 0 },
+        otherTitle: { totalMs: 0, maxMs: 0, minMs: Infinity, count: 0 },
       },
     };
   }
@@ -412,6 +419,7 @@ class StreamFilterer {
       titleMatch: { totalMs: 0, maxMs: 0, minMs: Infinity, count: 0 },
       yearMatch: { totalMs: 0, maxMs: 0, minMs: Infinity, count: 0 },
       seasonEpisodeMatch: { totalMs: 0, maxMs: 0, minMs: Infinity, count: 0 },
+      otherTitle: { totalMs: 0, maxMs: 0, minMs: Infinity, count: 0 },
     };
     const accumPhase = (
       s: { totalMs: number; maxMs: number; minMs: number; count: number },
@@ -452,6 +460,18 @@ class StreamFilterer {
       : undefined;
 
     const episodeRuntime = await context.getEpisodeRuntime();
+    let judgeOtherTitle: OtherTitleJudge | undefined;
+    if (this.userData.softMatching?.enabled === true && type === 'movie') {
+      judgeOtherTitle = this.otherTitleJudges.get(context);
+      if (!judgeOtherTitle) {
+        judgeOtherTitle = otherTitleJudge(
+          requestedMetadata?.titles?.map((t) => t.title) ?? [],
+          requestedMetadata?.year,
+          await context.getCollection()
+        );
+        this.otherTitleJudges.set(context, judgeOtherTitle);
+      }
+    }
     metadataMs = Date.now() - metadataStart;
     if (metadataMs > 10) {
       logger.debug(
@@ -2449,6 +2469,18 @@ class StreamFilterer {
           );
           return false;
         }
+        if (judgeOtherTitle) {
+          const _otStart = performance.now();
+          const mark = judgeOtherTitle({
+            filename: stream.filename,
+            folderName: stream.folderName,
+            torrentTitle: stream.torrent?.title,
+            fileIdx: stream.torrent?.fileIdx,
+            torrentio: stream.addon.preset.type === 'torrentio',
+          });
+          accumPhase(phases.otherTitle, performance.now() - _otStart);
+          if (mark) softFailure ??= mark;
+        }
       }
 
       const globalSizeRange = this.userData.size?.global;
@@ -2691,6 +2723,7 @@ class StreamFilterer {
       this.filterTimings.phases.seasonEpisodeMatch,
       phases.seasonEpisodeMatch
     );
+    mergePhase(this.filterTimings.phases.otherTitle, phases.otherTitle);
 
     logger.info(
       `Applied basic filters in ${getTimeTakenSincePoint(start)}, removed ${streams.length - finalStreams.length} streams`

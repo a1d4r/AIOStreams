@@ -60,6 +60,7 @@ const context: any = {
     year: 2011,
   }),
   getReleaseDates: async () => undefined,
+  getCollection: async () => undefined,
   getEpisodeAirDate: async () => undefined,
   getEpisodeRuntime: async () => undefined,
   getSeaDex: async () => undefined,
