@@ -1,5 +1,6 @@
 import type { Unconfirmed } from '../db/schemas.js';
 import { decodeEntities } from '../utils/entities.js';
+import type { FilmTitles } from '../metadata/tmdb.js';
 
 /**
  * Results of a movie request that lead to another film: a file of another
@@ -33,6 +34,41 @@ export interface FilmCollection {
     /** The other parts, by release date. */
     others: CollectionPart[];
   } | null;
+}
+
+/**
+ * The film and its collection from TMDB's titles: the parts by release
+ * date, the undated last; a part TMDB did not give is left out.
+ */
+export function filmCollection({
+  film,
+  collection,
+  parts,
+}: FilmTitles): FilmCollection {
+  if (!collection) return { titles: film.titles, collection: null };
+  const byDate = [...collection.parts].sort((a, b) =>
+    a.date && b.date
+      ? a.date.localeCompare(b.date)
+      : a.date
+        ? -1
+        : b.date
+          ? 1
+          : 0
+  );
+  const dated = byDate.filter((p) => p.date);
+  const loaded = new Map(parts.map((p) => [p.id, p]));
+  return {
+    titles: film.titles,
+    collection: {
+      names: collection.names,
+      ord: dated.findIndex((p) => p.id === film.id) + 1,
+      size: dated.length,
+      others: byDate.flatMap((p) => {
+        const part = p.id === film.id ? undefined : loaded.get(p.id);
+        return part ? [{ titles: part.titles, ru: part.ru, en: part.en }] : [];
+      }),
+    },
+  };
 }
 
 export interface OtherTitleRow {

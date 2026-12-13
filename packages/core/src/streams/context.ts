@@ -15,7 +15,7 @@ import {
   type PermittedPatterns,
 } from '../utils/index.js';
 import { SeaDexResult } from '../utils/seadex.js';
-import type { FilmCollection } from './other-title.js';
+import { FilmCollection, filmCollection } from './other-title.js';
 import {
   calculateAbsoluteEpisode,
   isNonAnimeAbsoluteEligible,
@@ -397,10 +397,12 @@ export class StreamContext {
       const metadata = await this.getMetadata();
       if (!metadata?.tmdbId) return undefined;
       try {
-        return await new TMDBMetadata({
-          accessToken: this.userData.tmdbAccessToken,
-          apiKey: this.userData.tmdbApiKey,
-        }).getFilmCollection(metadata.tmdbId);
+        return filmCollection(
+          await new TMDBMetadata({
+            accessToken: this.userData.tmdbAccessToken,
+            apiKey: this.userData.tmdbApiKey,
+          }).getFilmTitles(metadata.tmdbId)
+        );
       } catch (error) {
         logger.warn(
           {

@@ -11,7 +11,7 @@ import { settingsStore } from '../config/index.js';
 import { SettingsRepository } from '../db/repositories/settings.js';
 import { IdParser } from '../utils/index.js';
 import type { ParsedStream, UserData } from '../db/schemas.js';
-import type { FilmCollection } from './other-title.js';
+import { FilmCollection, filmCollection } from './other-title.js';
 
 const saga: FilmCollection = {
   titles: ['Moon Saga: The Hidden Shore', 'Лунная сага: Скрытый берег'],
@@ -297,7 +297,7 @@ describe('other title: the collection from TMDB', () => {
   it('takes the parts by date with their titles, then the cache', async () => {
     const paths = mockTmdb(9100);
     const tmdb = new TMDBMetadata({ apiKey: 'test' });
-    const film = await tmdb.getFilmCollection(9102);
+    const film = filmCollection(await tmdb.getFilmTitles(9102));
     assert.deepEqual(film.titles, [
       'Film 2',
       'Film 2',
@@ -323,7 +323,7 @@ describe('other title: the collection from TMDB', () => {
       ],
     });
     assert.equal(paths.length, 5);
-    assert.deepEqual(await tmdb.getFilmCollection(9102), film);
+    assert.deepEqual(filmCollection(await tmdb.getFilmTitles(9102)), film);
     assert.equal(paths.length, 5);
   });
 

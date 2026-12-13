@@ -10,7 +10,6 @@ import { deduplicateTitles, Metadata, MetadataTitle } from './utils.js';
 import { iso31661ToIso6391 } from '../utils/languages.js';
 import { normaliseCountryCode } from '../utils/countries.js';
 import { z } from 'zod';
-import type { FilmCollection } from '../streams/other-title.js';
 
 export type TMDBIdType = 'imdb_id' | 'tmdb_id' | 'tvdb_id';
 
@@ -152,7 +151,7 @@ const CollectionSchema = z.object({
   ),
 });
 
-interface MovieTitles {
+export interface MovieTitles {
   id: number;
   date?: string;
   collectionId?: number;
@@ -161,9 +160,17 @@ interface MovieTitles {
   ru?: string;
 }
 
-interface Collection {
+export interface Collection {
   names: string[];
   parts: { id: number; date?: string }[];
+}
+
+/** A movie's titles, its collection and the titles of the other parts. */
+export interface FilmTitles {
+  film: MovieTitles;
+  /** undefined when the movie belongs to no collection. */
+  collection?: Collection;
+  parts: MovieTitles[];
 }
 
 const TVEpisodeDetailsSchema = z.object({
@@ -762,37 +769,16 @@ export class TMDBMetadata {
   }
 
   /** A movie's titles and its collection's parts, cached for a week. */
-  public async getFilmCollection(tmdbId: number): Promise<FilmCollection> {
+  public async getFilmTitles(tmdbId: number): Promise<FilmTitles> {
     const film = await this.getMovieTitles(tmdbId);
-    if (film.collectionId === undefined) {
-      return { titles: film.titles, collection: null };
-    }
-    const { names, parts } = await this.getCollection(film.collectionId);
-    // by release date, the undated last
-    const byDate = [...parts].sort((a, b) =>
-      a.date && b.date
-        ? a.date.localeCompare(b.date)
-        : a.date
-          ? -1
-          : b.date
-            ? 1
-            : 0
-    );
-    const dated = byDate.filter((p) => p.date);
-    const others = await Promise.all(
-      byDate
+    if (film.collectionId === undefined) return { film, parts: [] };
+    const collection = await this.getCollection(film.collectionId);
+    const parts = await Promise.all(
+      collection.parts
         .filter((p) => p.id !== film.id)
         .map((p) => this.getMovieTitles(p.id))
     );
-    return {
-      titles: film.titles,
-      collection: {
-        names,
-        ord: dated.findIndex((p) => p.id === film.id) + 1,
-        size: dated.length,
-        others: others.map(({ titles, ru, en }) => ({ titles, ru, en })),
-      },
-    };
+    return { film, collection, parts };
   }
 
   public async getReleaseDates(tmdbId: number): Promise<ReleaseDate[]> {
