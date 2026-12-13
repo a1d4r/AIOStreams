@@ -133,7 +133,10 @@ const has = (name: string, title: string) =>
  * " - " when it has two significant words, each in both forms.
  */
 export function prepareTitles(titles: Iterable<string | undefined>): string[] {
-  const all = [...titles].filter((t): t is string => !!t);
+  // cut first: the separator's \s* runs are quadratic on a long title
+  const all = [...titles]
+    .filter((t): t is string => !!t)
+    .map((t) => t.slice(0, MAX_NAME));
   for (const title of [...all]) {
     if (!/[:–]|\s-\s/.test(title)) continue;
     const separator = /\s*[:–]\s*|\s+-\s+/.exec(title);
@@ -288,7 +291,9 @@ export function otherTitleJudge(
   }
   const bases = (collection?.names ?? [])
     .map((n) =>
-      normaliseName(n.replace(/\s*(?:\(Коллекция\)|Collection)\s*$/i, ''))
+      normaliseName(
+        n.slice(0, MAX_NAME).replace(/\s*(?:\(Коллекция\)|Collection)\s*$/i, '')
+      )
     )
     .filter((n) => n.trim());
 

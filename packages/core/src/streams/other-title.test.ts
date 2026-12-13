@@ -401,4 +401,25 @@ describe('other title: time', () => {
       assert.ok(ms < 50, `${name.slice(0, 12)}: ${ms.toFixed(1)} ms`);
     }
   });
+
+  const inTime = (label: string, run: () => unknown) => {
+    const start = performance.now();
+    run();
+    const ms = performance.now() - start;
+    assert.ok(ms < 50, `${label}: ${ms.toFixed(1)} ms`);
+  };
+  const spaces = ' '.repeat(30_000) + 'x:';
+
+  it('reads a long title in time', () => {
+    inTime('title', () => prepareTitles([spaces]));
+  });
+
+  it('reads a long name of the collection in time', () => {
+    inTime('collection', () =>
+      otherTitleJudge([], 2004, {
+        titles: ['Film'],
+        collection: { names: [spaces], ord: 1, size: 2, others: [] },
+      })
+    );
+  });
 });
