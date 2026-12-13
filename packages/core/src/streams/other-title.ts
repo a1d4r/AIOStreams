@@ -276,17 +276,22 @@ export function otherTitleJudge(
       i
     )
   );
-  // runs of two words and more (two significant) of the film's titles
+  // runs of the film's titles with two significant words, the shortest:
+  // from a significant word on (a suffix before the year) and up to one (a
+  // prefix after it); a longer run next to the year holds one of them
   const runs = new Set<string>();
   let longestRun = 0;
   for (const title of filmTitles) {
     const words = title.trim().split(' ');
-    longestRun = Math.max(longestRun, words.length);
-    for (let a = 0; a < words.length; a++) {
-      for (let b = a + 2; b <= words.length; b++) {
-        const run = words.slice(a, b);
-        if (run.filter(isSignificant).length >= 2) runs.add(run.join(' '));
-      }
+    const sig = words.flatMap((w, i) => (isSignificant(w) ? [i] : []));
+    const add = (a: number, b: number) => {
+      runs.add(words.slice(a, b + 1).join(' '));
+      longestRun = Math.max(longestRun, b + 1 - a);
+    };
+    for (let k = 0; k + 1 < sig.length; k++) {
+      const [first, second] = [sig[k], sig[k + 1]];
+      for (let b = second; b < (sig[k + 2] ?? words.length); b++) add(first, b);
+      for (let a = first; a > (sig[k - 1] ?? -1); a--) add(a, second);
     }
   }
   const bases = (collection?.names ?? [])

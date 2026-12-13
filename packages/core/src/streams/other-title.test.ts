@@ -422,4 +422,11 @@ describe('other title: time', () => {
       })
     );
   });
+
+  it('takes a title of 400 words in time', () => {
+    const title = Array.from({ length: 400 }, (_, i) => `w${i}q`).join(' ');
+    inTime('400 words', () =>
+      otherTitleJudge([], 2004, { titles: [title], collection: null })
+    );
+  });
 });
