@@ -773,10 +773,14 @@ export class TMDBMetadata {
     const film = await this.getMovieTitles(tmdbId);
     if (film.collectionId === undefined) return { film, parts: [] };
     const collection = await this.getCollection(film.collectionId);
-    const parts = await Promise.all(
+    // a part TMDB failed is left out, the others still count
+    const settled = await Promise.allSettled(
       collection.parts
         .filter((p) => p.id !== film.id)
         .map((p) => this.getMovieTitles(p.id))
+    );
+    const parts = settled.flatMap((r) =>
+      r.status === 'fulfilled' ? [r.value] : []
     );
     return { film, collection, parts };
   }

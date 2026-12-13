@@ -256,7 +256,11 @@ describe('other title: the collection from TMDB', () => {
   });
 
   // one TMDB: ids from 9101, a collection of three parts
-  function mockTmdb(base: number, failCollection = false) {
+  function mockTmdb(
+    base: number,
+    failCollection = false,
+    failing: number[] = []
+  ) {
     const paths: string[] = [];
     mock.method(
       TMDBMetadata.prototype as any,
@@ -288,6 +292,8 @@ describe('other title: the collection from TMDB', () => {
             })),
           };
         }
+        if (failing.includes(id))
+          throw new Error('500 - Internal Server Error');
         return movie(id, `Film ${id - base}`, base);
       }
     );
@@ -325,6 +331,25 @@ describe('other title: the collection from TMDB', () => {
     assert.equal(paths.length, 5);
     assert.deepEqual(filmCollection(await tmdb.getFilmTitles(9102)), film);
     assert.equal(paths.length, 5);
+  });
+
+  it('leaves out a part that fails, then asks for it again', async () => {
+    const failing = [9301];
+    mockTmdb(9300, false, failing);
+    const tmdb = new TMDBMetadata({ apiKey: 'test' });
+    const film = filmCollection(await tmdb.getFilmTitles(9302));
+    assert.equal(film.collection?.ord, 2);
+    assert.equal(film.collection?.size, 3);
+    assert.deepEqual(
+      film.collection?.others.map((p) => p.en),
+      ['Film 3']
+    );
+    failing.length = 0;
+    const again = filmCollection(await tmdb.getFilmTitles(9302));
+    assert.deepEqual(
+      again.collection?.others.map((p) => p.en),
+      ['Film 1', 'Film 3']
+    );
   });
 
   it('gives nothing when the collection fails, and a pack still counts', async () => {
