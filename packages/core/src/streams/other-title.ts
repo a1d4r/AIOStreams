@@ -303,22 +303,26 @@ export function otherTitleJudge(
     .filter((n) => n.trim());
 
   // part of a title next to the film's year (±1): "Fellowship of the Ring 2001"
+  // (the first 8 years: a name of repeated years is no title)
   const runNextToYear = (words: string[]) =>
     Number.isInteger(year) &&
-    words.some((word, i) => {
-      if (!/^\d{4}$/.test(word) || Math.abs(Number(word) - year!) > 1)
+    words
+      .flatMap((word, i) =>
+        /^\d{4}$/.test(word) && Math.abs(Number(word) - year!) <= 1 ? [i] : []
+      )
+      .slice(0, 8)
+      .some((i) => {
+        for (let n = 2; n <= longestRun; n++) {
+          if (i - n >= 0 && runs.has(words.slice(i - n, i).join(' ')))
+            return true;
+          if (
+            i + 1 + n <= words.length &&
+            runs.has(words.slice(i + 1, i + 1 + n).join(' '))
+          )
+            return true;
+        }
         return false;
-      for (let n = 2; n <= longestRun; n++) {
-        if (i - n >= 0 && runs.has(words.slice(i - n, i).join(' ')))
-          return true;
-        if (
-          i + 1 + n <= words.length &&
-          runs.has(words.slice(i + 1, i + 1 + n).join(' '))
-        )
-          return true;
-      }
-      return false;
-    });
+      });
 
   const partMark = (i: number): Unconfirmed => {
     const { ru, en } = collection!.others[i];

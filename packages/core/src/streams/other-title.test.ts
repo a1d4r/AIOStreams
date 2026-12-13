@@ -429,4 +429,12 @@ describe('other title: time', () => {
       otherTitleJudge([], 2004, { titles: [title], collection: null })
     );
   });
+
+  it('reads a name of repeated years in time', () => {
+    const judge = otherTitleJudge([], 2001, saga);
+    const row = torrentio('2001 '.repeat(204));
+    inTime('years', () => {
+      for (let i = 0; i < 100; i++) judge(row);
+    });
+  });
 });
