@@ -1360,12 +1360,18 @@ export const ReleaseKeySchema = z
  * dates 'YYYY-MM-DD'.
  */
 export const UnconfirmedSchema = z.object({
-  reason: z.enum(['year', 'title', 'date', 'dub']),
+  // part: a file of another part of the film's collection, pack: a whole
+  // pack with no file given, name: the name lacks the film's title
+  reason: z.enum(['year', 'title', 'date', 'dub', 'part', 'pack', 'name']),
   releaseYear: z.number().int().optional(),
   titleYear: z.number().int().optional(),
   titleYearEnd: z.number().int().optional(),
   releaseDate: z.string().optional(),
   titleDate: z.string().optional(),
+  /** The other part's Russian and English titles, those TMDB has. */
+  partTitles: z
+    .object({ ru: z.string().optional(), en: z.string().optional() })
+    .optional(),
 });
 export type Unconfirmed = z.infer<typeof UnconfirmedSchema>;
 
