@@ -242,10 +242,14 @@ export function looksLikePack(text: string): boolean {
   );
 }
 
-// how the parser compares a folder with the file (no extension, no symbols)
+// how the parser compares a folder with the file (no extension, no symbols;
+// the extensions are copied from parser/streams.ts normaliseText)
 const bare = (name: string) =>
   name
-    .replace(/\.\w{2,4}$/, '')
+    .replace(
+      /(mkv|mp4|avi|mov|wmv|flv|webm|m4v|mpg|mpeg|3gp|3g2|m2ts|ts|vob|ogv|ogm|divx|xvid|rm|rmvb|asf|mxf|mka|mks|mk3d|webm|f4v|f4p|f4a|f4b)$/i,
+      ''
+    )
     .replace(/[^\p{L}\p{N}+]/gu, '')
     .toLowerCase();
 
