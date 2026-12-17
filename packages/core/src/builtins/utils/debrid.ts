@@ -59,6 +59,21 @@ export function validateInfoHash(
   return undefined;
 }
 
+/**
+ * Whether a repeated copy of a torrent should replace the one already kept:
+ * only when both seeder counts are known and the copy has more.
+ */
+export function hasMoreSeeders(
+  copy: Pick<UnprocessedTorrent, 'seeders'>,
+  kept: Pick<UnprocessedTorrent, 'seeders'>
+): boolean {
+  return (
+    copy.seeders !== undefined &&
+    kept.seeders !== undefined &&
+    copy.seeders > kept.seeders
+  );
+}
+
 export function extractTrackersFromMagnet(magnet: string): string[] {
   return new URL(magnet.replace('&amp;', '&')).searchParams
     .getAll('tr')

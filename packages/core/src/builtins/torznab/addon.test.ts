@@ -48,3 +48,81 @@ describe('TorznabAddon info URL', () => {
     assert.equal(torrent.infoUrl, undefined);
   });
 });
+
+const OTHER = 'b'.repeat(40);
+
+function item(
+  hash: string,
+  title: string,
+  seeders?: number,
+  pubDate?: string
+): TorznabSearchResultItem {
+  return {
+    title,
+    guid: title,
+    pubDate,
+    enclosure: [],
+    torznab: { infohash: hash, seeders },
+  };
+}
+
+function mapResults(results: TorznabSearchResultItem[]) {
+  const addon = Object.assign(Object.create(TorznabAddon.prototype), {
+    getSearchMetadata: async () => ({}),
+    performSearch: async () => ({ results, meta: { searchType: 'query' } }),
+  }) as { _searchTorrents: (id: unknown) => Promise<UnprocessedTorrent[]> };
+  return addon._searchTorrents({});
+}
+
+describe('TorznabAddon repeated hash', () => {
+  it('keeps the whole copy with more seeders, in the first copy place', async () => {
+    const torrents = await mapResults([
+      item(HASH, 'Old copy', 1, 'Wed, 31 Dec 2025 10:00:00 +0000'),
+      item(OTHER, 'Other release', 5),
+      item(HASH, 'Fresh copy | [Dub]', 31, 'Fri, 30 Jan 2026 10:00:00 +0000'),
+    ]);
+    assert.deepEqual(
+      torrents.map((t) => [t.hash, t.title, t.seeders]),
+      [
+        [HASH, 'Fresh copy | [Dub]', 31],
+        [OTHER, 'Other release', 5],
+      ]
+    );
+    assert.equal(torrents[0].guid, 'Fresh copy | [Dub]');
+    const fresh = await mapResults([
+      item(HASH, 'Fresh copy | [Dub]', 31, 'Fri, 30 Jan 2026 10:00:00 +0000'),
+    ]);
+    assert.equal(torrents[0].age, fresh[0].age);
+  });
+
+  it('keeps the first copy when the repeat has fewer or equal seeders', async () => {
+    const torrents = await mapResults([
+      item(HASH, 'First', 11),
+      item(HASH, 'Fewer', 6),
+      item(HASH, 'Equal', 11),
+    ]);
+    assert.deepEqual(
+      torrents.map((t) => [t.title, t.seeders]),
+      [['First', 11]]
+    );
+  });
+
+  it('keeps the first copy when either seeder count is unknown', async () => {
+    const unknownRepeat = await mapResults([
+      item(HASH, 'First', 3),
+      item(HASH, 'Unknown', -1),
+    ]);
+    assert.deepEqual(
+      unknownRepeat.map((t) => [t.title, t.seeders]),
+      [['First', 3]]
+    );
+    const unknownFirst = await mapResults([
+      item(HASH, 'First'),
+      item(HASH, 'Known', 40),
+    ]);
+    assert.deepEqual(
+      unknownFirst.map((t) => [t.title, t.seeders]),
+      [['First', undefined]]
+    );
+  });
+});

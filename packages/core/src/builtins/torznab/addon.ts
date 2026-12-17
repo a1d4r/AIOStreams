@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ParsedId } from '../../utils/id-parser.js';
 import { createLogger } from '../../utils/index.js';
 import { Torrent, NZB, UnprocessedTorrent } from '../../debrid/index.js';
-import { extractTrackersFromMagnet } from '../utils/debrid.js';
+import { extractTrackersFromMagnet, hasMoreSeeders } from '../utils/debrid.js';
 import {
   BaseNabApi,
   Capabilities,
@@ -47,7 +47,9 @@ export class TorznabAddon extends BaseNabAddon<NabAddonConfig, TorznabApi> {
   ): Promise<UnprocessedTorrent[]> {
     const metadata = await this.getSearchMetadata();
     const { results, meta } = await this.performSearch(parsedId, metadata);
-    const seenTorrents = new Set<string>();
+    // Key -> index in torrents. The same hash can come back from several
+    // queries with different seeder counts; keep the copy with the most.
+    const seenTorrents = new Map<string, number>();
 
     const torrents: UnprocessedTorrent[] = [];
 
@@ -59,15 +61,13 @@ export class TorznabAddon extends BaseNabAddon<NabAddonConfig, TorznabApi> {
       )?.url;
 
       if (!infoHash && !downloadUrl) continue;
-      if (seenTorrents.has(infoHash ?? downloadUrl!)) continue;
-      seenTorrents.add(infoHash ?? downloadUrl!);
 
       const parsedMediaInfo = parseNabParsedFileInfo({
         audioLanguages: result.torznab?.language,
         subtitleLanguages: result.torznab?.subs,
       });
 
-      torrents.push({
+      const torrent: UnprocessedTorrent = {
         confirmed: meta.searchType === 'id',
         hash: infoHash,
         guid: result.guid,
@@ -100,7 +100,16 @@ export class TorznabAddon extends BaseNabAddon<NabAddonConfig, TorznabApi> {
             ? result?.type === 'private'
             : undefined,
         parsedMediaInfo,
-      });
+      };
+
+      const key = infoHash ?? downloadUrl!;
+      const seenIndex = seenTorrents.get(key);
+      if (seenIndex === undefined) {
+        seenTorrents.set(key, torrents.length);
+        torrents.push(torrent);
+      } else if (hasMoreSeeders(torrent, torrents[seenIndex])) {
+        torrents[seenIndex] = torrent;
+      }
     }
 
     return torrents;

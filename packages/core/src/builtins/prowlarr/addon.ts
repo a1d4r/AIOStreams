@@ -14,6 +14,7 @@ import { Torrent, NZB, UnprocessedTorrent } from '../../debrid/index.js';
 import {
   extractInfoHashFromMagnet,
   extractTrackersFromMagnet,
+  hasMoreSeeders,
   validateInfoHash,
 } from '../utils/debrid.js';
 import {
@@ -238,7 +239,9 @@ export class ProwlarrAddon extends BaseDebridAddon<ProwlarrAddonConfig> {
     const results = await this.performSearch('torrent', parsedId, metadata);
     if (results.length === 0) return [];
 
-    const seenTorrents = new Set<string>();
+    // Key -> index in torrents. Indexers can return the same hash with
+    // different seeder counts; keep the copy with the most.
+    const seenTorrents = new Map<string, number>();
     const torrents: UnprocessedTorrent[] = [];
 
     for (const result of results) {
@@ -253,10 +256,8 @@ export class ProwlarrAddon extends BaseDebridAddon<ProwlarrAddonConfig> {
           (magnetUrl ? extractInfoHashFromMagnet(magnetUrl) : undefined)
       );
       if (!infoHash && !downloadUrl) continue;
-      if (seenTorrents.has(infoHash ?? downloadUrl!)) continue;
-      seenTorrents.add(infoHash ?? downloadUrl!);
 
-      torrents.push({
+      const torrent: UnprocessedTorrent = {
         hash: infoHash,
         guid: result.guid,
         downloadUrl: downloadUrl,
@@ -268,7 +269,16 @@ export class ProwlarrAddon extends BaseDebridAddon<ProwlarrAddonConfig> {
         indexer: result.indexer,
         age: result.ageHours >= 0 ? Math.ceil(result.ageHours) : undefined,
         type: 'torrent',
-      });
+      };
+
+      const key = infoHash ?? downloadUrl!;
+      const seenIndex = seenTorrents.get(key);
+      if (seenIndex === undefined) {
+        seenTorrents.set(key, torrents.length);
+        torrents.push(torrent);
+      } else if (hasMoreSeeders(torrent, torrents[seenIndex])) {
+        torrents[seenIndex] = torrent;
+      }
     }
     return torrents;
   }
