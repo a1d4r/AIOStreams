@@ -108,7 +108,13 @@ export class TorznabAddon extends BaseNabAddon<NabAddonConfig, TorznabApi> {
         seenTorrents.set(key, torrents.length);
         torrents.push(torrent);
       } else if (hasMoreSeeders(torrent, torrents[seenIndex])) {
-        torrents[seenIndex] = torrent;
+        // A copy without a magnet link has no trackers; keep those of both.
+        torrents[seenIndex] = {
+          ...torrent,
+          sources: [
+            ...new Set([...torrents[seenIndex].sources, ...torrent.sources]),
+          ],
+        };
       }
     }
 

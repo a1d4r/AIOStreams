@@ -141,3 +141,44 @@ describe('TorznabAddon repeated hash, more copies', () => {
     );
   });
 });
+
+describe('TorznabAddon repeated hash, trackers', () => {
+  it('keeps the trackers of both copies when a copy replaces another', async () => {
+    const magnet = (trackers: string[]) =>
+      `magnet:?xt=urn:btih:${HASH}` +
+      trackers.map((t) => `&tr=${encodeURIComponent(t)}`).join('');
+    const withMagnet = (trackers: string[], title: string, seeders: number) => {
+      const result = item(HASH, title, seeders);
+      result.torznab = { ...result.torznab, magneturl: magnet(trackers) };
+      return result;
+    };
+    const torrents = await mapResults([
+      withMagnet(
+        ['udp://one.example:1/announce', 'udp://two.example:2/announce'],
+        'With magnet',
+        1
+      ),
+      {
+        ...item(HASH, 'Torrent file only', 31),
+        enclosure: [
+          {
+            url: 'https://indexer.example/download/1',
+            type: 'application/x-bittorrent',
+          },
+        ],
+      },
+      withMagnet(
+        ['udp://two.example:2/announce', 'udp://three.example:3/announce'],
+        'Another magnet',
+        40
+      ),
+    ]);
+    assert.equal(torrents.length, 1);
+    assert.equal(torrents[0].title, 'Another magnet');
+    assert.deepEqual(torrents[0].sources, [
+      'udp://one.example:1/announce',
+      'udp://two.example:2/announce',
+      'udp://three.example:3/announce',
+    ]);
+  });
+});
