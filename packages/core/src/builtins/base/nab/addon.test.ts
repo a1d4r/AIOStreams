@@ -256,4 +256,60 @@ describe('nab id search season params', () => {
     assert.equal(requests.length, 3);
     assert.deepEqual(results, items(3, requests[0]));
   });
+
+  describe('pagination without a total', () => {
+    // the same page whatever the offset: an indexer that ignores it
+    const samePage = (count: number) => (params: Record<string, string>) => {
+      const { offset, ...rest } = params;
+      return { results: items(params.ep ? 1 : count, rest) };
+    };
+    const paginated = (respond: (p: Record<string, string>) => FakeResponse) =>
+      searchParams(
+        { seasonCount: 1 },
+        {
+          seasonEpisodeStrategy: 'episode',
+          limitMax: 3,
+          paginate: true,
+          respond,
+        }
+      );
+
+    it('searches once when a short page is repeated', async () => {
+      const requests = await paginated(samePage(2));
+      assert.equal(requests.length, 2);
+      assert.equal(requests[1].offset, '2');
+      assert.ok(requests.every((r) => r.season === undefined));
+    });
+
+    it('repeats the search when a full page is repeated', async () => {
+      const requests = await paginated(samePage(3));
+      // the repeated search paginates too: its second page is a duplicate
+      assert.equal(requests.length, 4);
+      assert.equal(requests[1].offset, '3');
+      assert.equal(requests[1].season, undefined);
+      assert.equal(requests[2].season, '1');
+      assert.equal(requests[2].ep, '1');
+      assert.equal(requests[2].offset, undefined);
+    });
+
+    it('searches once when the next page is empty', async () => {
+      const requests = await paginated((params) => ({
+        results: items(params.offset ? 0 : 3, params),
+      }));
+      assert.equal(requests.length, 2);
+      assert.ok(requests.every((r) => r.season === undefined));
+    });
+
+    it('repeats the search when it stops at the page limit', async () => {
+      const requests = await paginated((params) => ({
+        results: items(params.ep ? 1 : 3, params),
+      }));
+      // 5 id pages, then the repeated search, which paginates on its own
+      assert.ok(requests.slice(0, 5).every((r) => r.season === undefined));
+      assert.equal(requests[5].season, '1');
+      assert.equal(requests[5].ep, '1');
+      assert.equal(requests[5].offset, undefined);
+      assert.ok(requests.slice(5).every((r) => r.ep === '1'));
+    });
+  });
 });
