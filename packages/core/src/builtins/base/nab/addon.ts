@@ -161,7 +161,9 @@ export abstract class BaseNabAddon<
     // a one-season show is one id at the indexer: without season/ep it also
     // returns releases whose season the indexer can't read from the name
     // (specials, absolute numbering), and the season and episode checks
-    // drop the other episodes
+    // drop the other episodes. A stale season count that hides a later
+    // season only widens the search: those checks still drop its releases.
+    // If the id search hits the result limit, it is repeated with season/ep.
     const omitSeasonEp =
       parsedId.mediaType === 'series' &&
       !!(queryParams.imdbid || queryParams.tmdbid || queryParams.tvdbid) &&
@@ -170,7 +172,6 @@ export abstract class BaseNabAddon<
       !metadata.isDateBased &&
       !forceIncludeSeasonEpInParams.includes(capabilities.server.title || '');
     if (
-      !omitSeasonEp &&
       ((!this.userData.forceQuerySearch &&
         searchCapabilities.supportedParams.includes('season')) ||
         forceIncludeSeasonEpInParams.includes(
@@ -180,7 +181,6 @@ export abstract class BaseNabAddon<
     )
       queryParams.season = searchSeason.toString();
     if (
-      !omitSeasonEp &&
       ((!this.userData.forceQuerySearch &&
         searchCapabilities.supportedParams.includes('ep')) ||
         forceIncludeSeasonEpInParams.includes(
@@ -241,6 +241,18 @@ export abstract class BaseNabAddon<
       }
     }
 
+    // see omitSeasonEp: search by id alone first, keep the season/ep search
+    // for an id search cut off by the result limit
+    let seasonEpSearch:
+      | { primary: Record<string, string>; fallback?: Record<string, string> }
+      | undefined;
+    if (omitSeasonEp && (queryParams.season || queryParams.ep)) {
+      seasonEpSearch = { primary: primaryParams, fallback: fallbackParams };
+      const { season, ep, ...idOnlyParams } = queryParams;
+      primaryParams = idOnlyParams;
+      fallbackParams = undefined;
+    }
+
     let queries: string[] = [];
     if (
       !queryParams.imdbid &&
@@ -273,7 +285,7 @@ export abstract class BaseNabAddon<
               this.fetchResults(searchFunction, { ...params, q })
             )
           )
-        ).then((allResults) => allResults.flat());
+        ).then((allResults) => allResults.flatMap((r) => r.results));
       };
 
       results = await runQueries(primaryParams);
@@ -285,13 +297,25 @@ export abstract class BaseNabAddon<
         results = await runQueries(fallbackParams);
       }
     } else {
-      results = await this.fetchResults(searchFunction, primaryParams);
+      const initial = await this.fetchResults(searchFunction, primaryParams);
+      results = initial.results;
+      if (initial.truncated && seasonEpSearch) {
+        this.logger.debug(
+          'ID search hit the result limit, retrying with season/episode params',
+          { results: results.length, limit: queryParams.limit }
+        );
+        primaryParams = seasonEpSearch.primary;
+        fallbackParams = seasonEpSearch.fallback;
+        results = (await this.fetchResults(searchFunction, primaryParams))
+          .results;
+      }
       if (results.length === 0 && fallbackParams) {
         this.logger.debug(
           'No results for initial search, retrying with alternate season/episode params',
           { season: queryParams.season, episode: queryParams.ep }
         );
-        results = await this.fetchResults(searchFunction, fallbackParams);
+        results = (await this.fetchResults(searchFunction, fallbackParams))
+          .results;
       }
       if (
         isDailySearch &&
@@ -308,10 +332,9 @@ export abstract class BaseNabAddon<
             episode: numericFallbackParams.ep,
           }
         );
-        results = await this.fetchResults(
-          searchFunction,
-          numericFallbackParams
-        );
+        results = (
+          await this.fetchResults(searchFunction, numericFallbackParams)
+        ).results;
       }
     }
     this.logger.info(
@@ -361,10 +384,14 @@ export abstract class BaseNabAddon<
     return undefined;
   }
 
+  /** `truncated`: the indexer has more results than were fetched. */
   private async fetchResults(
     searchFunction: string,
     params: Record<string, string>
-  ): Promise<SearchResultItem<A['namespace']>[]> {
+  ): Promise<{
+    results: SearchResultItem<A['namespace']>[];
+    truncated: boolean;
+  }> {
     const queryLimit = createQueryLimit();
     const maxPages = appConfig.builtins.nab.maxPages;
 
@@ -377,6 +404,15 @@ export abstract class BaseNabAddon<
       offset: initialResponse.offset,
       total: initialResponse.total,
     });
+
+    // a page is full if it reached the requested limit or the indexer
+    // reports more results than it sent
+    const requestedLimit = parseInt(params.limit || '100', 10);
+    const isFullPage = (response: SearchResponse<A['namespace']>) =>
+      response.results.length >= requestedLimit ||
+      (response.total !== undefined &&
+        response.total > (response.offset || 0) + response.results.length);
+    let truncated = isFullPage(initialResponse);
 
     const identity = (r: SearchResultItem<A['namespace']>): string =>
       r.guid ?? r.enclosure?.[0]?.url ?? r.title;
@@ -401,7 +437,7 @@ export abstract class BaseNabAddon<
       this.logger.info(
         'Pagination handling is disabled, returning initial results only'
       );
-      return allResults;
+      return { results: allResults, truncated };
     }
 
     if (initialResponse.total !== undefined && initialResponse.total > 0) {
@@ -450,6 +486,7 @@ export abstract class BaseNabAddon<
           }
         }
       }
+      truncated = allResults.length < total - initialOffset;
     } else {
       // keep fetching until we get empty results or hit max pages
       let pageCount = 1;
@@ -476,6 +513,7 @@ export abstract class BaseNabAddon<
 
         if (response.results.length === 0) {
           this.logger.debug('Received empty page, stopping pagination');
+          truncated = false;
           break;
         }
 
@@ -489,6 +527,7 @@ export abstract class BaseNabAddon<
         allResults.push(...response.results);
         currentOffset += response.results.length;
         pageCount++;
+        truncated = true;
 
         this.logger.debug('Fetched additional page', {
           pageCount,
@@ -501,6 +540,7 @@ export abstract class BaseNabAddon<
           this.logger.debug(
             'Received less results than limit, assuming last page'
           );
+          truncated = false;
           break;
         }
       }
@@ -516,6 +556,6 @@ export abstract class BaseNabAddon<
       totalResults: allResults.length,
     });
 
-    return allResults;
+    return { results: allResults, truncated };
   }
 }

@@ -2,7 +2,11 @@ import { before, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 // Use the normal core entry point to initialise the builtins' dependency graph.
 import '../../index.js';
-import { BaseDebridAddon, type SearchMetadata } from './debrid.js';
+import {
+  BaseDebridAddon,
+  countSeasons,
+  type SearchMetadata,
+} from './debrid.js';
 import StreamParser from '../../parser/streams.js';
 import { BuiltinStreamParser } from '../../presets/builtin.js';
 import { StremioTransformer } from '../../transformers/stremio.js';
@@ -565,5 +569,20 @@ describe('BaseDebridAddon info URL', () => {
     });
     assert.ok(without.url);
     assert.equal(withInfoUrl.url, without.url);
+  });
+});
+
+describe('countSeasons', () => {
+  it('leaves out specials', () => {
+    assert.equal(countSeasons([{ season_number: 0 }, { season_number: 1 }]), 1);
+  });
+
+  it('counts each regular season', () => {
+    assert.equal(countSeasons([{ season_number: 1 }, { season_number: 2 }]), 2);
+  });
+
+  it('is unknown with only specials or no seasons', () => {
+    assert.equal(countSeasons([{ season_number: 0 }]), undefined);
+    assert.equal(countSeasons(undefined), undefined);
   });
 });

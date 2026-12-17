@@ -127,6 +127,13 @@ function findNativeTranslation(
   );
 }
 
+/** Number of seasons without specials; undefined when none are listed. */
+export function countSeasons(
+  seasons: { season_number: number }[] | undefined
+): number | undefined {
+  return seasons?.filter((s) => s.season_number > 0).length || undefined;
+}
+
 export const BaseDebridConfigSchema = z.object({
   services: BuiltinDebridServices,
   tmdbApiKey: z.string().optional(),
@@ -952,9 +959,7 @@ export abstract class BaseDebridAddon<T extends BaseDebridConfig> {
           ? Number(parsedId.season) ===
             Math.max(...metadata.seasons.map((s) => s.season_number))
           : undefined,
-      seasonCount:
-        metadata.seasons?.filter((s) => s.season_number > 0).length ||
-        undefined,
+      seasonCount: countSeasons(metadata.seasons),
       isDateBased: metadata.isDateBased,
       airDates: metadata.episodeAirDates,
       episodeAirDate: metadata.episodeAirDate,

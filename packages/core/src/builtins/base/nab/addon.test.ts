@@ -13,19 +13,36 @@ const silentLogger = { debug: noop, info: noop, warn: noop, error: noop };
 
 const TV_PARAMS = ['q', 'imdbid', 'season', 'ep'];
 
-// Run performSearch against a fake indexer and return the params of each request.
-async function searchParams(
+type FakeResponse = { results: { title: string }[]; total?: number };
+
+// `count` fake results, unique per request params
+function items(count: number, params: Record<string, string>) {
+  return Array.from({ length: count }, (_, i) => ({
+    title: `${JSON.stringify(params)} ${i}`,
+  }));
+}
+
+// Run performSearch against a fake indexer and return the params of each
+// request and the results the search kept.
+async function search(
   metadata: Partial<SearchMetadata>,
   options: {
     season?: string;
     episode?: string;
     serverTitle?: string;
     seasonEpisodeStrategy?: string;
+    limitMax?: number;
+    paginate?: boolean;
+    respond?: (params: Record<string, string>) => FakeResponse;
   } = {}
-): Promise<Record<string, string>[]> {
+): Promise<{
+  requests: Record<string, string>[];
+  results: { title: string }[];
+}> {
   const requests: Record<string, string>[] = [];
   const capabilities: Capabilities = {
     server: { title: options.serverTitle ?? 'Indexer' },
+    limits: options.limitMax ? { max: options.limitMax } : undefined,
     searching: {
       search: { available: true, supportedParams: ['q'] },
       'tv-search': { available: true, supportedParams: TV_PARAMS },
@@ -35,18 +52,21 @@ async function searchParams(
     logger: silentLogger,
     userData: {
       forceQuerySearch: false,
-      paginate: false,
+      paginate: options.paginate ?? false,
       seasonEpisodeStrategy: options.seasonEpisodeStrategy ?? 'dynamic',
     },
     api: {
       getCapabilities: async () => capabilities,
       search: async (_fn: string, params: Record<string, string>) => {
         requests.push({ ...params });
-        return { results: [] };
+        return options.respond?.(params) ?? { results: [] };
       },
     },
   }) as {
-    performSearch: (id: ParsedId, metadata: SearchMetadata) => Promise<unknown>;
+    performSearch: (
+      id: ParsedId,
+      metadata: SearchMetadata
+    ) => Promise<{ results: { title: string }[] }>;
   };
   const parsedId = {
     type: 'imdbId',
@@ -57,13 +77,20 @@ async function searchParams(
     season: options.season ?? '1',
     episode: options.episode ?? '1',
   } as ParsedId;
-  await addon.performSearch(parsedId, {
+  const { results } = await addon.performSearch(parsedId, {
     titles: ['Some Show'],
     primaryTitle: 'Some Show',
     imdbId: 'tt0000001',
     ...metadata,
   } as SearchMetadata);
-  return requests;
+  return { requests, results };
+}
+
+async function searchParams(
+  metadata: Partial<SearchMetadata>,
+  options: Parameters<typeof search>[1] = {}
+): Promise<Record<string, string>[]> {
+  return (await search(metadata, options)).requests;
 }
 
 describe('nab id search season params', () => {
@@ -120,5 +147,98 @@ describe('nab id search season params', () => {
     );
     assert.equal(request.season, '1');
     assert.equal(request.ep, '1');
+  });
+
+  it('repeats the search with season and episode when the id search hits the limit', async () => {
+    const { requests, results } = await search(
+      { seasonCount: 1 },
+      {
+        seasonEpisodeStrategy: 'episode',
+        limitMax: 3,
+        respond: (params) => ({ results: items(params.ep ? 1 : 3, params) }),
+      }
+    );
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].season, undefined);
+    assert.equal(requests[1].imdbid, '0000001');
+    assert.equal(requests[1].season, '1');
+    assert.equal(requests[1].ep, '1');
+    assert.deepEqual(results, items(1, requests[1]));
+  });
+
+  it('searches once when the id search is under the limit', async () => {
+    const requests = await searchParams(
+      { seasonCount: 1 },
+      {
+        seasonEpisodeStrategy: 'episode',
+        limitMax: 3,
+        respond: (params) => ({ results: items(2, params) }),
+      }
+    );
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].season, undefined);
+  });
+
+  it('repeats the search when the indexer reports more results than it sent', async () => {
+    const requests = await searchParams(
+      { seasonCount: 1 },
+      {
+        seasonEpisodeStrategy: 'episode',
+        limitMax: 3,
+        respond: (params) => ({ results: items(2, params), total: 50 }),
+      }
+    );
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].season, '1');
+  });
+
+  it('keeps the season fallback of the repeated search', async () => {
+    const requests = await searchParams(
+      { seasonCount: 1 },
+      {
+        seasonEpisodeStrategy: 'episodeFirst',
+        limitMax: 3,
+        respond: (params) => ({
+          results: items(params.ep ? 0 : params.season ? 1 : 3, params),
+        }),
+      }
+    );
+    assert.equal(requests.length, 3);
+    assert.equal(requests[1].ep, '1');
+    assert.equal(requests[2].season, '1');
+    assert.equal(requests[2].ep, undefined);
+  });
+
+  it('repeats the search when pagination stops before the total', async () => {
+    const requests = await searchParams(
+      { seasonCount: 1 },
+      {
+        seasonEpisodeStrategy: 'episode',
+        limitMax: 3,
+        paginate: true,
+        respond: (params) => ({
+          results: items(params.ep ? 1 : 3, params),
+          total: params.ep ? 1 : 30,
+        }),
+      }
+    );
+    const idOnly = requests.filter((r) => r.season === undefined);
+    assert.equal(idOnly.length, 5);
+    assert.equal(requests.length, 6);
+    assert.equal(requests[5].season, '1');
+  });
+
+  it('searches once when pagination reaches the total', async () => {
+    const requests = await searchParams(
+      { seasonCount: 1 },
+      {
+        seasonEpisodeStrategy: 'episode',
+        limitMax: 3,
+        paginate: true,
+        respond: (params) => ({ results: items(3, params), total: 6 }),
+      }
+    );
+    assert.equal(requests.length, 2);
+    assert.ok(requests.every((r) => r.season === undefined));
   });
 });
