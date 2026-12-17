@@ -65,3 +65,64 @@ describe('ProwlarrAddon repeated hash', () => {
     );
   });
 });
+
+describe('ProwlarrAddon repeated hash, more copies', () => {
+  it('keeps the most seeders over three copies, the earlier one on a tie', async () => {
+    const torrents = await mapResults([
+      item(HASH, 'First', 2),
+      item(HASH, 'Second', 9),
+      item(HASH, 'Third', 5),
+      item(HASH, 'Fourth', 9),
+    ]);
+    assert.deepEqual(
+      torrents.map((t) => [t.title, t.seeders]),
+      [['Second', 9]]
+    );
+  });
+
+  it('treats -1 and 999 seeders as unknown when comparing copies', async () => {
+    for (const placeholder of [-1, 999]) {
+      const torrents = await mapResults([
+        item(HASH, 'Real', 12),
+        item(HASH, 'Placeholder', placeholder),
+      ]);
+      assert.deepEqual(
+        torrents.map((t) => [t.title, t.seeders]),
+        [['Real', 12]]
+      );
+    }
+  });
+
+  it('keeps the trackers of both copies when a copy replaces another', async () => {
+    const magnet = (trackers: string[]) =>
+      `magnet:?xt=urn:btih:${HASH}` +
+      trackers.map((t) => `&tr=${encodeURIComponent(t)}`).join('');
+    const torrents = await mapResults([
+      {
+        ...item(HASH, 'With magnet', 1),
+        guid: magnet([
+          'udp://one.example:1/announce',
+          'udp://two.example:2/announce',
+        ]),
+      },
+      {
+        ...item(HASH, 'Download only', 31),
+        downloadUrl: 'https://indexer.example/download/1',
+      },
+      {
+        ...item(HASH, 'Another magnet', 40),
+        guid: magnet([
+          'udp://two.example:2/announce',
+          'udp://three.example:3/announce',
+        ]),
+      },
+    ]);
+    assert.equal(torrents.length, 1);
+    assert.equal(torrents[0].title, 'Another magnet');
+    assert.deepEqual(torrents[0].sources, [
+      'udp://one.example:1/announce',
+      'udp://two.example:2/announce',
+      'udp://three.example:3/announce',
+    ]);
+  });
+});

@@ -277,7 +277,13 @@ export class ProwlarrAddon extends BaseDebridAddon<ProwlarrAddonConfig> {
         seenTorrents.set(key, torrents.length);
         torrents.push(torrent);
       } else if (hasMoreSeeders(torrent, torrents[seenIndex])) {
-        torrents[seenIndex] = torrent;
+        // A copy with a download URL only has no trackers; keep those of both.
+        torrents[seenIndex] = {
+          ...torrent,
+          sources: [
+            ...new Set([...torrents[seenIndex].sources, ...torrent.sources]),
+          ],
+        };
       }
     }
     return torrents;

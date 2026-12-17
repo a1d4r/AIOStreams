@@ -126,3 +126,18 @@ describe('TorznabAddon repeated hash', () => {
     );
   });
 });
+
+describe('TorznabAddon repeated hash, more copies', () => {
+  it('keeps the most seeders over three copies, the earlier one on a tie', async () => {
+    const torrents = await mapResults([
+      item(HASH, 'First', 2),
+      item(HASH, 'Second', 9),
+      item(HASH, 'Third', 5),
+      item(HASH, 'Fourth', 9),
+    ]);
+    assert.deepEqual(
+      torrents.map((t) => [t.title, t.seeders]),
+      [['Second', 9]]
+    );
+  });
+});

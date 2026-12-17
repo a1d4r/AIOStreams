@@ -59,6 +59,13 @@ export function validateInfoHash(
   return undefined;
 }
 
+/** A seeder count indexers send as a placeholder (-1, 999) is unknown. */
+function knownSeeders(seeders: number | undefined): number | undefined {
+  return seeders === undefined || [-1, 999].includes(seeders)
+    ? undefined
+    : seeders;
+}
+
 /**
  * Whether a repeated copy of a torrent should replace the one already kept:
  * only when both seeder counts are known and the copy has more.
@@ -67,10 +74,12 @@ export function hasMoreSeeders(
   copy: Pick<UnprocessedTorrent, 'seeders'>,
   kept: Pick<UnprocessedTorrent, 'seeders'>
 ): boolean {
+  const copySeeders = knownSeeders(copy.seeders);
+  const keptSeeders = knownSeeders(kept.seeders);
   return (
-    copy.seeders !== undefined &&
-    kept.seeders !== undefined &&
-    copy.seeders > kept.seeders
+    copySeeders !== undefined &&
+    keptSeeders !== undefined &&
+    copySeeders > keptSeeders
   );
 }
 
