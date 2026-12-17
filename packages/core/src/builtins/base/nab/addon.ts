@@ -158,7 +158,19 @@ export abstract class BaseNabAddon<
       (queryParams.tvdbid && metadata.tvdbSeason) || parsedId.season;
     const searchEpisode =
       (queryParams.tvdbid && metadata.tvdbEpisode) || parsedId.episode;
+    // a one-season show is one id at the indexer: without season/ep it also
+    // returns releases whose season the indexer can't read from the name
+    // (specials, absolute numbering), and the season and episode checks
+    // drop the other episodes
+    const omitSeasonEp =
+      parsedId.mediaType === 'series' &&
+      !!(queryParams.imdbid || queryParams.tmdbid || queryParams.tvdbid) &&
+      metadata.seasonCount === 1 &&
+      Number(searchSeason) === 1 &&
+      !metadata.isDateBased &&
+      !forceIncludeSeasonEpInParams.includes(capabilities.server.title || '');
     if (
+      !omitSeasonEp &&
       ((!this.userData.forceQuerySearch &&
         searchCapabilities.supportedParams.includes('season')) ||
         forceIncludeSeasonEpInParams.includes(
@@ -168,6 +180,7 @@ export abstract class BaseNabAddon<
     )
       queryParams.season = searchSeason.toString();
     if (
+      !omitSeasonEp &&
       ((!this.userData.forceQuerySearch &&
         searchCapabilities.supportedParams.includes('ep')) ||
         forceIncludeSeasonEpInParams.includes(

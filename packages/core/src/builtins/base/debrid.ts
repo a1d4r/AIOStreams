@@ -75,6 +75,8 @@ export interface SearchMetadata extends TitleMetadata {
   originalLanguage?: string;
   /** Whether the requested season is the latest season and still has an upcoming episode. */
   ongoingSeason?: boolean;
+  /** Number of seasons without specials, when the metadata lists them. */
+  seasonCount?: number;
   /** episodeAirDates[0] — used for query generation on date-based shows. */
   episodeAirDate?: string;
   /** First episode number of the resolved season (>1 means continuous absolute numbering). */
@@ -950,6 +952,9 @@ export abstract class BaseDebridAddon<T extends BaseDebridConfig> {
           ? Number(parsedId.season) ===
             Math.max(...metadata.seasons.map((s) => s.season_number))
           : undefined,
+      seasonCount:
+        metadata.seasons?.filter((s) => s.season_number > 0).length ||
+        undefined,
       isDateBased: metadata.isDateBased,
       airDates: metadata.episodeAirDates,
       episodeAirDate: metadata.episodeAirDate,

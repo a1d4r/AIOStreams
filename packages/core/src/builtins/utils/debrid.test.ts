@@ -58,6 +58,24 @@ describe('processTorrentsForP2P', () => {
     assert.equal(results.length, 0);
   });
 
+  // an id search of a one-season show asks for no season or episode
+  it('drops an ID-matched torrent of another episode', async () => {
+    const results = await processTorrentsForP2P(
+      [
+        makeTorrent('[Group] Some Show - 03 (1080p)', { confirmed: true }),
+        makeTorrent('[Group] Some Show - 02 (1080p)', {
+          confirmed: true,
+          hash: '1'.repeat(40),
+        }),
+      ],
+      { titles: ['Some Show'], year: 2025, season: 1, episode: 2 }
+    );
+    assert.deepEqual(
+      results.map((r) => r.title),
+      ['[Group] Some Show - 02 (1080p)']
+    );
+  });
+
   it('drops a torrent of another title found by a text search', async () => {
     const results = await processTorrentsForP2P(
       [makeTorrent('House.of.the.Dragon.S02E03.1080p')],
