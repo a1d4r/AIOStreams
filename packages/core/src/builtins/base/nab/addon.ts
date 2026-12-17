@@ -317,6 +317,10 @@ export abstract class BaseNabAddon<
         results = (await this.fetchResults(searchFunction, fallbackParams))
           .results;
       }
+      // a repeated search that finds nothing loses to the cut-off id search
+      if (results.length === 0 && initial.truncated && seasonEpSearch) {
+        results = initial.results;
+      }
       if (
         isDailySearch &&
         numericFallbackParams &&

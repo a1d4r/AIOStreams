@@ -241,4 +241,19 @@ describe('nab id search season params', () => {
     assert.equal(requests.length, 2);
     assert.ok(requests.every((r) => r.season === undefined));
   });
+
+  it('keeps the id search results when the repeated search finds nothing', async () => {
+    const { requests, results } = await search(
+      { seasonCount: 1 },
+      {
+        seasonEpisodeStrategy: 'episodeFirst',
+        limitMax: 3,
+        respond: (params) => ({
+          results: items(params.season ? 0 : 3, params),
+        }),
+      }
+    );
+    assert.equal(requests.length, 3);
+    assert.deepEqual(results, items(3, requests[0]));
+  });
 });
