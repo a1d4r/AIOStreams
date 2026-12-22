@@ -71,3 +71,15 @@ export function maskSensitiveInfo(message: string): string {
   }
   return REDACT_CENSOR;
 }
+
+/**
+ * A cache or lock key as logs and errors may carry it. The key of an addon's response is its whole URL,
+ * and the path of that holds the user's config, a debrid key included: only the host is kept.
+ * makeUrlLogSafe leaves path components that are short or have a dot in them.
+ */
+export function logSafeKey(text: string): string {
+  return text.replace(
+    /(https?:\/\/)(?:[^\s/?#@]*@)?([^\s/?#]*)\S*/gi,
+    '$1$2/…'
+  );
+}

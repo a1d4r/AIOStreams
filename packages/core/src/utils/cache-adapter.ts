@@ -4,6 +4,7 @@ import { zstdCompress, zstdDecompress } from 'node:zlib';
 import { promisify } from 'node:util';
 import { REDIS_PREFIX } from './index.js';
 import { createLogger } from '../logging/logger.js';
+import { logSafeKey } from '../logging/redact.js';
 import { getTimeTakenSincePoint } from './time.js';
 import { getDb } from '../db/db.js';
 import type { DbDriver } from '../db/driver/types.js';
@@ -56,7 +57,7 @@ function isOversized(bytes: number, prefix: string, key: string): boolean {
   if (!max) return false;
   if (bytes <= max) return false;
   logger.warn(
-    { cache: prefix, key, bytes, max },
+    { cache: prefix, key: logSafeKey(key), bytes, max },
     'value exceeds the cache size limit, not caching it'
   );
   return true;
@@ -339,7 +340,7 @@ export class RedisCacheBackend<K, V> implements CacheBackend<K, V> {
       {
         timeout: this.timeout,
         shouldProceed: () => this.client.isOpen,
-        getContext: () => `getting key ${String(key)} from Redis`,
+        getContext: () => `getting key ${logSafeKey(String(key))} from Redis`,
       }
     );
   }
@@ -509,7 +510,7 @@ export class RedisCacheBackend<K, V> implements CacheBackend<K, V> {
       {
         timeout: this.timeout,
         shouldProceed: () => this.client.isOpen,
-        getContext: () => `updating key ${String(key)} in Redis`,
+        getContext: () => `updating key ${logSafeKey(String(key))} in Redis`,
       }
     );
   }
@@ -527,7 +528,7 @@ export class RedisCacheBackend<K, V> implements CacheBackend<K, V> {
       {
         timeout: this.timeout,
         shouldProceed: () => this.client.isOpen,
-        getContext: () => `deleting key ${String(key)} from Redis`,
+        getContext: () => `deleting key ${logSafeKey(String(key))} from Redis`,
       }
     );
   }
@@ -580,7 +581,8 @@ export class RedisCacheBackend<K, V> implements CacheBackend<K, V> {
       {
         timeout: this.timeout,
         shouldProceed: () => this.client.isOpen,
-        getContext: () => `getting TTL for key ${String(key)} from Redis`,
+        getContext: () =>
+          `getting TTL for key ${logSafeKey(String(key))} from Redis`,
       }
     );
   }
@@ -811,7 +813,9 @@ export class SQLCacheBackend<K, V> implements CacheBackend<K, V> {
 
       return JSON.parse(row.value) as V;
     } catch (err) {
-      logger.error(`Error getting key ${String(key)} from SQL cache: ${err}`);
+      logger.error(
+        `Error getting key ${logSafeKey(String(key))} from SQL cache: ${err}`
+      );
       return undefined;
     }
   }
@@ -896,7 +900,9 @@ export class SQLCacheBackend<K, V> implements CacheBackend<K, V> {
             WHERE key = ${sqlKey}`
       );
     } catch (err) {
-      logger.error(`Error updating key ${String(key)} in SQL cache: ${err}`);
+      logger.error(
+        `Error updating key ${logSafeKey(String(key))} in SQL cache: ${err}`
+      );
     }
   }
 
@@ -910,7 +916,9 @@ export class SQLCacheBackend<K, V> implements CacheBackend<K, V> {
       );
       return wasBuffered || result.rowCount > 0;
     } catch (err) {
-      logger.error(`Error deleting key ${String(key)} from SQL cache: ${err}`);
+      logger.error(
+        `Error deleting key ${logSafeKey(String(key))} from SQL cache: ${err}`
+      );
       return false;
     }
   }
@@ -941,7 +949,7 @@ export class SQLCacheBackend<K, V> implements CacheBackend<K, V> {
       return Math.max(0, Math.floor((Number(row.expires_at) - now) / 1000));
     } catch (err) {
       logger.error(
-        `Error getting TTL for key ${String(key)} from SQL cache: ${err}`
+        `Error getting TTL for key ${logSafeKey(String(key))} from SQL cache: ${err}`
       );
       return 0;
     }

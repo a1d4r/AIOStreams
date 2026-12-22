@@ -4,6 +4,7 @@ import { sql } from '../db/sql.js';
 import { RedisClientType } from 'redis';
 import { Cache, REDIS_PREFIX } from './index.js';
 import { createLogger } from '../logging/logger.js';
+import { logSafeKey } from '../logging/redact.js';
 import { Time } from './time.js';
 import {
   registerLockErrorClass,
@@ -13,18 +14,6 @@ import fs from 'fs/promises';
 import path from 'path';
 
 export { registerLockErrorClass, resolveErrorCtor };
-
-/**
- * A lock key as logs and errors may carry it. The key of an addon's response is its whole URL,
- * and the path of that holds the user's config, a debrid key included: only the host is kept.
- * makeUrlLogSafe leaves path components that are short or have a dot in them.
- */
-export function logSafeKey(text: string): string {
-  return text.replace(
-    /(https?:\/\/)(?:[^\s/?#@]*@)?([^\s/?#]*)\S*/gi,
-    '$1$2/…'
-  );
-}
 
 const baseLogger = createLogger('distributed-lock');
 // Every message here names the key, so all of them go through logSafeKey.

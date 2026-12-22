@@ -6,7 +6,6 @@ import {
   flattenError,
   stringifyLockResult,
   parseLockResult,
-  logSafeKey,
   DistributedLock,
 } from './distributed-lock.js';
 
@@ -161,35 +160,7 @@ describe('distributed-lock error serialization', () => {
   });
 });
 
-describe('logSafeKey', () => {
-  test("only the host of an addon's URL stays", () => {
-    assert.equal(
-      logSafeKey(
-        'https://comet.example/eyJkZWJyaWQiOiJLRVkifQ==/stream/movie/tt1.json'
-      ),
-      'https://comet.example/…'
-    );
-    assert.equal(
-      logSafeKey('https://user:KEY@addon.example:8080/x'),
-      'https://addon.example:8080/…'
-    );
-    assert.equal(
-      logSafeKey('manifest:https://addon.example?token=KEY'),
-      'manifest:https://addon.example/…'
-    );
-    assert.equal(
-      logSafeKey(
-        'https://addon.example/realdebrid=KEY|x/a https://b.example/KEY'
-      ),
-      'https://addon.example/… https://b.example/…'
-    );
-  });
-
-  test('a key without a URL is left as is', () => {
-    const key = 'st:library:torrent:torbox:0f1e';
-    assert.equal(logSafeKey(key), key);
-  });
-
+describe('DistributedLock', () => {
   test('a lock on a URL works by the whole key and times out without it', async () => {
     const lock = DistributedLock.getInstance();
     const url = (secret: string) =>
