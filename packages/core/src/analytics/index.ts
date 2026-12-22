@@ -67,7 +67,7 @@ export interface AnalyticsEvent {
   /** Per-user `addon_contribution`: the addon's user-set display name at request time. */
   addon_name?: string | null;
   /** Global `config_feature` events: which dimension is being sampled. */
-  feature_dim?: 'service' | 'formatter' | 'preset' | null;
+  feature_dim?: 'service' | 'formatter' | 'preset' | 'proxy' | null;
   /** Global `config_feature` events: dimension key (e.g. `realdebrid`, `custom`, `torrentio`). */
   feature_key?: string | null;
   /** Anonymised client IP — IPv4 first 3 octets / IPv6 first 3 hextets only. Never a full address. */
@@ -120,9 +120,10 @@ export function sampleConfigFeatures(args: {
   serviceIds: string[];
   formatterId: string | null;
   presetTypes: string[];
+  proxy?: { id?: string; enabled?: boolean; publicIp?: string };
 }): void {
-  if (!userAnalyticsEnabled()) return;
-  const { uuid, serviceIds, formatterId, presetTypes } = args;
+  if (disabled()) return;
+  const { uuid, serviceIds, formatterId, presetTypes, proxy } = args;
   if (!uuid) return;
 
   let uuidHash: string;
@@ -143,7 +144,7 @@ export function sampleConfigFeatures(args: {
   featureSampledToday.add(dedupKey);
 
   const emitOne = (
-    feature_dim: 'service' | 'formatter' | 'preset',
+    feature_dim: 'service' | 'formatter' | 'preset' | 'proxy',
     feature_key: string
   ) => {
     track({
@@ -153,6 +154,13 @@ export function sampleConfigFeatures(args: {
       feature_key,
     });
   };
+
+  // Addons get the IP of the config's proxy as the user's, and a config can state any.
+  // Counted without the per-user analytics: one row a day per config with a proxy.
+  if (proxy?.enabled) {
+    emitOne('proxy', `${proxy.id}:${proxy.publicIp ? 'stated' : 'asked'}`);
+  }
+  if (!userAnalyticsEnabled()) return;
 
   for (const id of new Set(serviceIds)) {
     if (id) emitOne('service', id);

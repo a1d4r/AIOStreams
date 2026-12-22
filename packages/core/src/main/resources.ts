@@ -1045,6 +1045,7 @@ export async function getStreams(
       serviceIds,
       formatterId: ctx.userData.formatter?.id ?? null,
       presetTypes,
+      proxy: ctx.userData.proxy,
     });
   }
 
