@@ -14,7 +14,28 @@ import path from 'path';
 
 export { registerLockErrorClass, resolveErrorCtor };
 
-const logger = createLogger('distributed-lock');
+/**
+ * A lock key as logs and errors may carry it. The key of an addon's response is its whole URL,
+ * and the path of that holds the user's config, a debrid key included: only the host is kept.
+ * makeUrlLogSafe leaves path components that are short or have a dot in them.
+ */
+export function logSafeKey(text: string): string {
+  return text.replace(
+    /(https?:\/\/)(?:[^\s/?#@]*@)?([^\s/?#]*)\S*/gi,
+    '$1$2/…'
+  );
+}
+
+const baseLogger = createLogger('distributed-lock');
+// Every message here names the key, so all of them go through logSafeKey.
+const logger = {
+  debug: (message: string, ...rest: unknown[]) =>
+    baseLogger.debug(logSafeKey(message), ...rest),
+  warn: (message: string, ...rest: unknown[]) =>
+    baseLogger.warn(logSafeKey(message), ...rest),
+  error: (message: string, ...rest: unknown[]) =>
+    baseLogger.error(logSafeKey(message), ...rest),
+};
 const lockPrefix = `${REDIS_PREFIX}lock:`;
 
 export interface LockOptions {
@@ -292,7 +313,7 @@ export class DistributedLock {
         cleanup();
         const errorMessage = `Timed out waiting for redis lock on key: ${key}`;
         logger.error(errorMessage);
-        reject(new Error(errorMessage));
+        reject(new Error(logSafeKey(errorMessage)));
       };
 
       this.subRedis!.subscribe(doneChannel, subscriber)
@@ -408,7 +429,7 @@ export class DistributedLock {
           }
         }
 
-        reject(new Error(errorMessage));
+        reject(new Error(logSafeKey(errorMessage)));
       }, timeout);
 
       const waiterResolve = (lockResult: LockResult<T>) => {
@@ -554,7 +575,7 @@ export class DistributedLock {
 
     const errorMessage = `Timed out waiting for file lock on key: ${key}`;
     logger.error(errorMessage);
-    throw new Error(errorMessage);
+    throw new Error(logSafeKey(errorMessage));
   }
 
   private async withSqlLock<T>(
@@ -647,7 +668,7 @@ export class DistributedLock {
     }
     const errorMessage = `Timed out waiting for SQL lock on key: ${key}`;
     logger.error(errorMessage);
-    throw new Error(errorMessage);
+    throw new Error(logSafeKey(errorMessage));
   }
 
   async close(): Promise<void> {
